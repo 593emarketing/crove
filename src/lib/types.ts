@@ -27,9 +27,9 @@ export function normalizeRotation(value: unknown): Rotation {
   return 0;
 }
 
-/** Default for vertically mounted TVs with landscape browser. */
+/** Default for inverted / portrait-mounted TVs with landscape browser. */
 export function normalizeMountRotation(value: unknown): Rotation {
-  if (value === undefined || value === null) return 90;
+  if (value === undefined || value === null) return 180;
   return normalizeRotation(value);
 }
 

@@ -76,7 +76,7 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
   const [viewport, setViewport] = useState({ w: 1920, h: 1080 });
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
-  const [mountRotation, setMountRotation] = useState<Rotation>(90);
+  const [mountRotation, setMountRotation] = useState<Rotation>(180);
   const currentUrlRef = useRef<string>("");
 
   // Lock screen size once — TV chrome resize was stretching the video.

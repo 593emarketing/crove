@@ -22,7 +22,7 @@ async function ensureDirs() {
 function emptyPlaylist(): Playlist {
   return {
     items: [],
-    mountRotation: 90,
+    mountRotation: 180,
     updatedAt: new Date().toISOString(),
   };
 }

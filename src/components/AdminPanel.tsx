@@ -13,10 +13,10 @@ import {
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
 
 const MOUNT_OPTIONS: Array<{ value: Rotation; label: string; hint: string }> = [
-  { value: 90, label: "90°", hint: "Dikey TV (önerilen)" },
+  { value: 180, label: "180°", hint: "Ters ekran (önerilen)" },
+  { value: 90, label: "90°", hint: "Dikey TV" },
   { value: 270, label: "270°", hint: "Dikey TV diğer yön" },
   { value: 0, label: "0°", hint: "Yatay TV" },
-  { value: 180, label: "180°", hint: "Ters" },
 ];
 
 function formatSize(bytes: number) {
