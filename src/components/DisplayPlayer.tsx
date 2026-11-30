@@ -27,10 +27,7 @@ async function playVideo(video: HTMLVideoElement) {
   }
 }
 
-/**
- * Stable kiosk player: one looping video, inverted (180°) in the file-display sense.
- * No mount-stage resizing — avoids stretch/jump. Video itself is shown upside-down.
- */
+/** Stable kiosk player — plays uploaded files as-is (flip is baked into the file). */
 export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: ScreenId }) {
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -122,9 +119,6 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
           objectFit: "cover",
           objectPosition: "center center",
           background: "#000",
-          // Invert video only — no stage resize / mount math
-          transform: "rotate(180deg)",
-          transformOrigin: "center center",
         }}
         playsInline
         autoPlay
