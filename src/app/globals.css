@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0c0c0c;
+  --fg: #f3f3f3;
+  --muted: #9a9a9a;
+  --accent: #e8c36a;
+  --card: #161616;
+  --line: #2a2a2a;
+  --danger: #d45d5d;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+.display-root {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.display-video {
+  width: 100vw;
+  height: 100vh;
+  object-fit: contain;
+  background: #000;
+}
+
+.display-message {
+  color: #ddd;
+  text-align: center;
+  font-size: clamp(1rem, 3vw, 1.5rem);
+  line-height: 1.5;
+  padding: 2rem;
+}
+
+.display-message span {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.display-unlock {
+  position: fixed;
+  inset: auto 0 2rem 0;
+  margin: 0 auto;
+  width: max-content;
+  border: 0;
+  border-radius: 999px;
+  padding: 0.85rem 1.4rem;
+  background: rgba(232, 195, 106, 0.95);
+  color: #111;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-shell {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.admin-header h1,
+.admin-login h1,
+.admin-card h2 {
+  margin: 0 0 0.35rem;
+}
+
+.admin-header p,
+.admin-login p,
+.admin-muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+.admin-card,
+.admin-login {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 1.25rem;
+}
+
+.admin-login {
+  width: min(380px, calc(100% - 2rem));
+  margin: 15vh auto 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-login input,
+.admin-login button,
+.admin-shell button,
+.upload-btn {
+  font: inherit;
+}
+
+.admin-login input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0f0f0f;
+  color: var(--fg);
+  padding: 0.8rem 0.9rem;
+}
+
+.admin-login button,
+.upload-btn,
+.admin-shell button {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #222;
+  color: var(--fg);
+  padding: 0.65rem 0.9rem;
+  cursor: pointer;
+}
+
+.admin-login button,
+.upload-btn {
+  background: var(--accent);
+  color: #111;
+  border-color: transparent;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.admin-shell button.ghost {
+  background: transparent;
+}
+
+.admin-shell button.danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: transparent;
+}
+
+.admin-error {
+  color: var(--danger);
+  margin: 0;
+}
+
+.admin-message {
+  margin: 0.75rem 0 0;
+  color: var(--accent);
+}
+
+.admin-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+}
+
+.admin-list strong {
+  display: block;
+}
+
+.admin-list span {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+@media (max-width: 640px) {
+  .admin-list li {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

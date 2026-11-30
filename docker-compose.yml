@@ -1,0 +1,29 @@
+# Dokploy: Create Service → Compose → bu dosya
+# Domain yokken IP erişimi için host port publish (3000).
+# Environment: ADMIN_PASSWORD
+# Volume kalıcılığı: crove-data → /app/data
+
+services:
+  crove:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-crove-admin}
+      DATA_DIR: /app/data
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+    volumes:
+      - crove-data:/app/data
+    networks:
+      - dokploy-network
+
+volumes:
+  crove-data:
+
+networks:
+  dokploy-network:
+    external: true

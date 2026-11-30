@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+import { isAuthenticated } from "@/lib/auth";
+import { getEnabledItems, readPlaylist, writePlaylist } from "@/lib/playlist";
+import type { PlaylistItem } from "@/lib/types";
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const all = searchParams.get("all") === "1";
+
+  if (all) {
+    if (!(await isAuthenticated())) {
+      return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+    }
+    const playlist = await readPlaylist();
+    return NextResponse.json(playlist);
+  }
+
+  const items = await getEnabledItems();
+  return NextResponse.json({
+    items: items.map((item) => ({
+      id: item.id,
+      url: `/api/media/${item.id}`,
+      originalName: item.originalName,
+      mimeType: item.mimeType,
+    })),
+  });
+}
+
+export async function PATCH(request: Request) {
+  if (!(await isAuthenticated())) {
+    return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
+  }
+
+  const body = (await request.json()) as {
+    items?: Array<{ id: string; enabled?: boolean; order?: number }>;
+  };
+
+  if (!body.items?.length) {
+    return NextResponse.json({ error: "items gerekli" }, { status: 400 });
+  }
+
+  const playlist = await readPlaylist();
+  const byId = new Map(playlist.items.map((item) => [item.id, item]));
+
+  for (const patch of body.items) {
+    const item = byId.get(patch.id);
+    if (!item) continue;
+    if (typeof patch.enabled === "boolean") item.enabled = patch.enabled;
+    if (typeof patch.order === "number") item.order = patch.order;
+  }
+
+  playlist.items = Array.from(byId.values()).sort((a, b) => a.order - b.order);
+  playlist.items.forEach((item: PlaylistItem, index) => {
+    item.order = index;
+  });
+
+  await writePlaylist(playlist);
+  return NextResponse.json(playlist);
+}
