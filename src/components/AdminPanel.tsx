@@ -224,16 +224,21 @@ export default function AdminPanel() {
           <div className="tv-frame">
             <div className="tv-screen">
               {selected ? (
-                <video
-                  key={`${selected.id}-${rotation}`}
-                  className={`preview-video rot-${rotation}`}
-                  src={`/api/media/${selected.id}`}
-                  muted
-                  playsInline
-                  autoPlay
-                  loop
-                  controls={false}
-                />
+                <div
+                  className="preview-stage"
+                  style={{ transform: `rotate(${rotation}deg)` }}
+                >
+                  <video
+                    key={selected.id}
+                    className="preview-video"
+                    src={`/api/media/${selected.id}`}
+                    muted
+                    playsInline
+                    autoPlay
+                    loop
+                    controls={false}
+                  />
+                </div>
               ) : (
                 <p className="preview-empty">Video yok</p>
               )}

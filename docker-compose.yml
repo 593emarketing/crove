@@ -1,38 +1,22 @@
-# Dokploy Compose — 2 TV / 2 port (Dokploy paneli 3000 kullandığı için 3010/3011)
+# Dokploy Compose — tek app, iki port
 # TV1: http://IP:3010/display
 # TV2: http://IP:3011/display
-# Admin (ikisi de aynı panel): http://IP:3010/admin
+# Admin: http://IP:3010/admin
 #
 # Environment: ADMIN_PASSWORD
 
 services:
-  crove-tv1:
+  crove:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "3010:3000"
-    environment:
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-crove-admin}
-      DATA_DIR: /app/data
-      SCREEN_ID: "1"
-      PORT: "3000"
-      HOSTNAME: "0.0.0.0"
-    volumes:
-      - crove-data:/app/data
-
-  crove-tv2:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    ports:
       - "3011:3000"
     environment:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-crove-admin}
       DATA_DIR: /app/data
-      SCREEN_ID: "2"
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
     volumes:

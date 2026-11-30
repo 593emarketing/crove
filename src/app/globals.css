@@ -46,28 +46,23 @@ a {
   cursor: none;
 }
 
+.display-stage {
+  width: 100vw;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  transform-origin: center center;
+  /* Admin rotation only — no device orientation coupling */
+  will-change: transform;
+}
+
 .display-video {
   width: 100vw;
   height: 100vh;
   object-fit: contain;
   background: #000;
-  transform-origin: center center;
-}
-
-.display-video.rot-90 {
-  width: 100vh;
-  height: 100vw;
-  transform: rotate(90deg);
-}
-
-.display-video.rot-180 {
-  transform: rotate(180deg);
-}
-
-.display-video.rot-270 {
-  width: 100vh;
-  height: 100vw;
-  transform: rotate(270deg);
+  /* Prevent browser auto image-orientation on some WebViews */
+  image-orientation: none;
 }
 
 /* —— Admin —— */
@@ -247,29 +242,20 @@ a {
   position: relative;
 }
 
+.preview-stage {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  transform-origin: center center;
+}
+
 .preview-video {
   width: 100%;
   height: 100%;
   object-fit: contain;
   background: #000;
-  transform-origin: center center;
-}
-
-.preview-video.rot-90 {
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  transform: rotate(90deg) scale(1.78);
-}
-
-.preview-video.rot-180 {
-  transform: rotate(180deg);
-}
-
-.preview-video.rot-270 {
-  width: 100%;
-  height: 100%;
-  transform: rotate(270deg) scale(1.78);
+  image-orientation: none;
 }
 
 .preview-empty {

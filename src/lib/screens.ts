@@ -21,3 +21,11 @@ export function resolveScreenId(
 export function defaultScreenId(): ScreenId {
   return resolveScreenId(process.env.SCREEN_ID);
 }
+
+/** Browser: map published host port → screen (3010→1, 3011→2). */
+export function screenIdFromPort(port: string | number | null | undefined): ScreenId | null {
+  const value = String(port || "");
+  if (value === "3010") return "1";
+  if (value === "3011") return "2";
+  return null;
+}
