@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import {
+  normalizeMountRotation,
   normalizeRotation,
   type Playlist,
   type PlaylistItem,
@@ -10,6 +11,13 @@ import {
 } from "@/lib/types";
 
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
+
+const MOUNT_OPTIONS: Array<{ value: Rotation; label: string; hint: string }> = [
+  { value: 90, label: "90°", hint: "Dikey TV (önerilen)" },
+  { value: 270, label: "270°", hint: "Dikey TV diğer yön" },
+  { value: 0, label: "0°", hint: "Yatay TV" },
+  { value: 180, label: "180°", hint: "Ters" },
+];
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -34,7 +42,8 @@ export default function AdminPanel() {
   );
   const selected =
     items.find((item) => item.id === selectedId) || items.find((item) => item.enabled) || items[0];
-  const rotation = normalizeRotation(selected?.rotation);
+  const itemRotation = normalizeRotation(selected?.rotation);
+  const mountRotation = normalizeMountRotation(playlist?.mountRotation);
   const tvUrl = `http://${host}:${active.port}`;
   const adminUrl = `http://${host}:3010/admin`;
 
@@ -120,16 +129,22 @@ export default function AdminPanel() {
     }
   };
 
-  const patchItem = async (item: PlaylistItem, patch: Partial<PlaylistItem>) => {
+  const patchPlaylist = async (body: Record<string, unknown>) => {
     const res = await fetch("/api/playlist", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        screen: screenId,
-        items: [{ id: item.id, ...patch }],
-      }),
+      body: JSON.stringify({ screen: screenId, ...body }),
     });
     if (res.ok) setPlaylist((await res.json()) as Playlist);
+  };
+
+  const patchItem = async (item: PlaylistItem, patch: Partial<PlaylistItem>) => {
+    await patchPlaylist({ items: [{ id: item.id, ...patch }] });
+  };
+
+  const setMount = async (value: Rotation) => {
+    await patchPlaylist({ mountRotation: value });
+    setMessage(`Ekran yönü ${value}° olarak ayarlandı`);
   };
 
   const move = async (item: PlaylistItem, direction: -1 | 1) => {
@@ -142,15 +157,9 @@ export default function AdminPanel() {
     const temp = swapped[index];
     swapped[index] = swapped[target];
     swapped[target] = temp;
-    const res = await fetch("/api/playlist", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        screen: screenId,
-        items: swapped.map((entry, order) => ({ id: entry.id, order })),
-      }),
+    await patchPlaylist({
+      items: swapped.map((entry, order) => ({ id: entry.id, order })),
     });
-    if (res.ok) setPlaylist((await res.json()) as Playlist);
   };
 
   const remove = async (item: PlaylistItem) => {
@@ -189,7 +198,7 @@ export default function AdminPanel() {
         <div>
           <h1>Crove Admin</h1>
           <p>
-            {active.label} · port {active.port} — TV’de yalnızca menü videosu görünür
+            {active.label} · port {active.port} — dikey monte TV için ekranı 90°/270° çevirin
           </p>
         </div>
         <button type="button" className="ghost" onClick={() => void logout()}>
@@ -215,19 +224,46 @@ export default function AdminPanel() {
         ))}
       </div>
 
+      <section className="admin-card mount-card">
+        <h2>TV montaj yönü</h2>
+        <p className="admin-muted">
+          Televizyon dikey asılı ama sistem yatay kalıyorsa buradan tüm ekranı çevirin. Menüler
+          ayaktaki kişiye dik görünsün.
+        </p>
+        <div className="mount-options">
+          {MOUNT_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={mountRotation === option.value ? "active" : ""}
+              onClick={() => void setMount(option.value)}
+            >
+              <strong>{option.label}</strong>
+              <span>{option.hint}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       <div className="admin-grid">
         <section className="admin-card preview-card">
           <div className="preview-head">
             <h2>Canlı önizleme</h2>
-            <span>{rotation}°</span>
+            <span>
+              montaj {mountRotation}° · video {itemRotation}°
+            </span>
           </div>
           <div className="tv-frame">
             <div className="tv-screen">
               {selected ? (
                 <video
-                  key={`${selected.id}-${rotation}`}
+                  key={`${selected.id}-${itemRotation}`}
                   className="preview-video"
-                  style={{ transform: `rotate(${rotation}deg)` }}
+                  style={
+                    itemRotation
+                      ? { transform: `rotate(${itemRotation}deg)` }
+                      : undefined
+                  }
                   src={`/api/media/${selected.id}`}
                   muted
                   playsInline
@@ -242,13 +278,13 @@ export default function AdminPanel() {
           </div>
           {selected && (
             <div className="rotate-bar">
-              <p>Döndür</p>
+              <p>Video ince ayar (gerekirse)</p>
               <div className="rotate-options">
                 {ROTATIONS.map((deg) => (
                   <button
                     key={deg}
                     type="button"
-                    className={rotation === deg ? "active" : ""}
+                    className={itemRotation === deg ? "active" : ""}
                     onClick={() => void patchItem(selected, { rotation: deg })}
                   >
                     {deg}°
@@ -268,9 +304,7 @@ export default function AdminPanel() {
         <div className="admin-stack">
           <section className="admin-card">
             <h2>Video yükle</h2>
-            <p className="admin-muted">
-              mp4 / webm / mov. Yatay çekildiyse önizlemede 90° veya 270° seçin.
-            </p>
+            <p className="admin-muted">mp4 / webm / mov</p>
             <label className={`upload-btn ${uploading ? "busy" : ""}`}>
               {uploading ? "Yükleniyor…" : "Dosya seç / sürükle"}
               <input
@@ -304,7 +338,8 @@ export default function AdminPanel() {
                         {index + 1}. {item.originalName}
                       </strong>
                       <span>
-                        {formatSize(item.size)} · {deg}° · {item.enabled ? "yayında" : "kapalı"}
+                        {formatSize(item.size)} · video {deg}° ·{" "}
+                        {item.enabled ? "yayında" : "kapalı"}
                       </span>
                     </button>
                     <div className="admin-actions">

@@ -14,6 +14,8 @@ export type PlaylistItem = {
 
 export type Playlist = {
   items: PlaylistItem[];
+  /** Whole-screen rotation for portrait-mounted TVs running landscape OS. */
+  mountRotation: Rotation;
   updatedAt: string;
 };
 
@@ -23,6 +25,12 @@ export function normalizeRotation(value: unknown): Rotation {
     return Number(value) as Rotation;
   }
   return 0;
+}
+
+/** Default for vertically mounted TVs with landscape browser. */
+export function normalizeMountRotation(value: unknown): Rotation {
+  if (value === undefined || value === null) return 90;
+  return normalizeRotation(value);
 }
 
 export function nextRotation(current: Rotation | undefined): Rotation {

@@ -7,7 +7,12 @@ import {
   playlistPath,
 } from "./paths";
 import { SCREENS, type ScreenId } from "./screens";
-import { normalizeRotation, type Playlist, type PlaylistItem } from "./types";
+import {
+  normalizeMountRotation,
+  normalizeRotation,
+  type Playlist,
+  type PlaylistItem,
+} from "./types";
 
 async function ensureDirs() {
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
@@ -15,7 +20,22 @@ async function ensureDirs() {
 }
 
 function emptyPlaylist(): Playlist {
-  return { items: [], updatedAt: new Date().toISOString() };
+  return {
+    items: [],
+    mountRotation: 90,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function normalizePlaylist(parsed: Playlist): Playlist {
+  return {
+    ...parsed,
+    mountRotation: normalizeMountRotation(parsed.mountRotation),
+    items: (parsed.items || []).map((item) => ({
+      ...item,
+      rotation: normalizeRotation(item.rotation),
+    })),
+  };
 }
 
 export async function readPlaylist(screenId: ScreenId): Promise<Playlist> {
@@ -24,17 +44,12 @@ export async function readPlaylist(screenId: ScreenId): Promise<Playlist> {
 
   try {
     const raw = await fs.readFile(target, "utf8");
-    const parsed = JSON.parse(raw) as Playlist;
-    parsed.items = (parsed.items || []).map((item) => ({
-      ...item,
-      rotation: normalizeRotation(item.rotation),
-    }));
-    return parsed;
+    return normalizePlaylist(JSON.parse(raw) as Playlist);
   } catch {
     if (screenId === "1") {
       try {
         const legacy = await fs.readFile(LEGACY_PLAYLIST_PATH, "utf8");
-        const parsed = JSON.parse(legacy) as Playlist;
+        const parsed = normalizePlaylist(JSON.parse(legacy) as Playlist);
         await writePlaylist(screenId, parsed);
         return parsed;
       } catch {
