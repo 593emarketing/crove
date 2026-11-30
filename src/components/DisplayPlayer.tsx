@@ -15,9 +15,15 @@ type DisplayItem = {
 
 export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: ScreenId }) {
   const screenId = useScreenId(forcedScreen);
+  const [ready, setReady] = useState(Boolean(forcedScreen));
   const videoRef = useRef<HTMLVideoElement>(null);
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    // Port-based resolution finishes after mount when forcedScreen is absent.
+    setReady(true);
+  }, [screenId]);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -25,7 +31,7 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
         cache: "no-store",
       });
       if (!res.ok) return;
-      const data = (await res.json()) as { items: DisplayItem[] };
+      const data = (await res.json()) as { items: DisplayItem[]; screenId?: string };
       setItems(data.items);
       setIndex((current) =>
         data.items.length ? Math.min(current, data.items.length - 1) : 0,
@@ -36,24 +42,11 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
   }, [screenId]);
 
   useEffect(() => {
+    if (!ready) return;
     void loadPlaylist();
-    const timer = window.setInterval(() => void loadPlaylist(), 15_000);
+    const timer = window.setInterval(() => void loadPlaylist(), 10_000);
     return () => window.clearInterval(timer);
-  }, [loadPlaylist]);
-
-  // Lock orientation so the TV/browser does not auto-flip the page.
-  useEffect(() => {
-    const orientation = screen.orientation as ScreenOrientation & {
-      lock?: (orientation: string) => Promise<void>;
-    };
-    void orientation?.lock?.("any").catch(() => undefined);
-
-    const prevent = (event: Event) => {
-      event.preventDefault();
-    };
-    window.addEventListener("orientationchange", prevent);
-    return () => window.removeEventListener("orientationchange", prevent);
-  }, []);
+  }, [loadPlaylist, ready]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -84,40 +77,35 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
   };
 
   const current = items[index];
-  // Only the angle saved in admin — no device/auto orientation.
   const rotation = normalizeRotation(current?.rotation);
 
   return (
     <main className="display-root">
       {current && (
-        <div
-          className="display-stage"
+        <video
+          key={`${current.id}-${rotation}`}
+          ref={videoRef}
+          className="display-video"
           style={{ transform: `rotate(${rotation}deg)` }}
-        >
-          <video
-            key={current.id}
-            ref={videoRef}
-            className="display-video"
-            src={current.url}
-            playsInline
-            autoPlay
-            muted
-            preload="auto"
-            controls={false}
-            disablePictureInPicture
-            onEnded={goNext}
-            onError={goNext}
-            onLoadedData={() => {
-              const video = videoRef.current;
-              if (!video) return;
-              video.muted = false;
-              void video.play().catch(() => {
-                video.muted = true;
-                void video.play().catch(() => undefined);
-              });
-            }}
-          />
-        </div>
+          src={current.url}
+          playsInline
+          autoPlay
+          muted
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          onEnded={goNext}
+          onError={goNext}
+          onLoadedData={() => {
+            const video = videoRef.current;
+            if (!video) return;
+            video.muted = false;
+            void video.play().catch(() => {
+              video.muted = true;
+              void video.play().catch(() => undefined);
+            });
+          }}
+        />
       )}
     </main>
   );

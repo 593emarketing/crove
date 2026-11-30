@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getEnabledItems, readPlaylist, writePlaylist } from "@/lib/playlist";
-import { defaultScreenId, resolveScreenId } from "@/lib/screens";
+import { resolveScreenId, screenIdFromRequest } from "@/lib/screens";
 import {
   normalizeRotation,
   type PlaylistItem,
@@ -11,7 +11,7 @@ import {
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const all = searchParams.get("all") === "1";
-  const screenId = resolveScreenId(searchParams.get("screen"), defaultScreenId());
+  const screenId = screenIdFromRequest(request);
 
   if (all) {
     if (!(await isAuthenticated())) {
@@ -53,7 +53,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "items gerekli" }, { status: 400 });
   }
 
-  const screenId = resolveScreenId(body.screen, defaultScreenId());
+  const screenId = resolveScreenId(body.screen, screenIdFromRequest(request));
   const playlist = await readPlaylist(screenId);
   const byId = new Map(playlist.items.map((item) => [item.id, item]));
 

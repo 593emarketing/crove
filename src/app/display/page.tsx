@@ -1,14 +1,23 @@
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import DisplayPlayer from "@/components/DisplayPlayer";
+import { screenIdFromPort } from "@/lib/screens";
 
-export const dynamic = "force-dynamic";
-
-export const metadata = {
-  title: "Crove Ekran",
-  description: "Dikey TV menü ekranı",
-  robots: { index: false, follow: false },
-};
-
+/**
+ * Prefer explicit /display/1 or /display/2.
+ * This page redirects by host port when possible; until then plays via port detection.
+ */
 export default function DisplayPage() {
-  // Screen is resolved in the browser from host port (3010/3011).
+  const router = useRouter();
+
+  useEffect(() => {
+    const fromPort = screenIdFromPort(window.location.port);
+    if (fromPort) {
+      router.replace(`/display/${fromPort}`);
+    }
+  }, [router]);
+
   return <DisplayPlayer />;
 }

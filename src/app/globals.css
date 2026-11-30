@@ -46,22 +46,12 @@ a {
   cursor: none;
 }
 
-.display-stage {
-  width: 100vw;
-  height: 100vh;
-  display: grid;
-  place-items: center;
-  transform-origin: center center;
-  /* Admin rotation only — no device orientation coupling */
-  will-change: transform;
-}
-
 .display-video {
   width: 100vw;
   height: 100vh;
   object-fit: contain;
   background: #000;
-  /* Prevent browser auto image-orientation on some WebViews */
+  transform-origin: center center;
   image-orientation: none;
 }
 

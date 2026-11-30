@@ -22,10 +22,24 @@ export function defaultScreenId(): ScreenId {
   return resolveScreenId(process.env.SCREEN_ID);
 }
 
-/** Browser: map published host port → screen (3010→1, 3011→2). */
+/** Map published host port → screen (3010→1, 3011→2). */
 export function screenIdFromPort(port: string | number | null | undefined): ScreenId | null {
-  const value = String(port || "");
+  const value = String(port || "").trim();
   if (value === "3010") return "1";
   if (value === "3011") return "2";
   return null;
+}
+
+/** Prefer query/path, then Host port (works behind dual publish). */
+export function screenIdFromRequest(request: Request, pathScreen?: string | null): ScreenId {
+  const url = new URL(request.url);
+  const fromQuery = url.searchParams.get("screen");
+  if (isScreenId(fromQuery)) return fromQuery;
+  if (isScreenId(pathScreen)) return pathScreen;
+
+  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const forwardedPort = request.headers.get("x-forwarded-port");
+  const hostPort = host.includes(":") ? host.split(":").pop() : "";
+  const fromPort = screenIdFromPort(forwardedPort || hostPort);
+  return fromPort ?? defaultScreenId();
 }

@@ -35,8 +35,8 @@ export default function AdminPanel() {
   const selected =
     items.find((item) => item.id === selectedId) || items.find((item) => item.enabled) || items[0];
   const rotation = normalizeRotation(selected?.rotation);
-  const tvUrl = `http://${host}:${active.port}/display`;
-  const adminUrl = `http://${host}:${active.port}/admin`;
+  const tvUrl = `http://${host}:${active.port}/display/${active.id}`;
+  const adminUrl = `http://${host}:3010/admin`;
 
   useEffect(() => {
     setHost(window.location.hostname || "SUNUCU_IP");
@@ -224,21 +224,17 @@ export default function AdminPanel() {
           <div className="tv-frame">
             <div className="tv-screen">
               {selected ? (
-                <div
-                  className="preview-stage"
+                <video
+                  key={`${selected.id}-${rotation}`}
+                  className="preview-video"
                   style={{ transform: `rotate(${rotation}deg)` }}
-                >
-                  <video
-                    key={selected.id}
-                    className="preview-video"
-                    src={`/api/media/${selected.id}`}
-                    muted
-                    playsInline
-                    autoPlay
-                    loop
-                    controls={false}
-                  />
-                </div>
+                  src={`/api/media/${selected.id}`}
+                  muted
+                  playsInline
+                  autoPlay
+                  loop
+                  controls={false}
+                />
               ) : (
                 <p className="preview-empty">Video yok</p>
               )}
