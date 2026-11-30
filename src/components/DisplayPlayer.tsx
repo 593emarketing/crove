@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ScreenId } from "@/lib/screens";
+import { normalizeRotation, type Rotation } from "@/lib/types";
 
 type DisplayItem = {
   id: string;
   url: string;
   originalName: string;
   mimeType: string;
+  rotation?: Rotation;
 };
 
 export default function DisplayPlayer({ screenId }: { screenId: ScreenId }) {
@@ -88,6 +90,7 @@ export default function DisplayPlayer({ screenId }: { screenId: ScreenId }) {
   };
 
   const current = items[index];
+  const rotation = normalizeRotation(current?.rotation);
 
   return (
     <main className="display-root" onClick={() => void unlockAudio()}>
@@ -105,9 +108,9 @@ export default function DisplayPlayer({ screenId }: { screenId: ScreenId }) {
 
       {current && (
         <video
-          key={current.id}
+          key={`${current.id}-${rotation}`}
           ref={videoRef}
-          className="display-video"
+          className={`display-video rot-${rotation}`}
           src={current.url}
           playsInline
           autoPlay

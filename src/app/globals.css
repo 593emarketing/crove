@@ -48,6 +48,23 @@ a {
   height: 100vh;
   object-fit: contain;
   background: #000;
+  transform-origin: center center;
+}
+
+.display-video.rot-90 {
+  width: 100vh;
+  height: 100vw;
+  transform: rotate(90deg);
+}
+
+.display-video.rot-180 {
+  transform: rotate(180deg);
+}
+
+.display-video.rot-270 {
+  width: 100vh;
+  height: 100vw;
+  transform: rotate(270deg);
 }
 
 .display-message {

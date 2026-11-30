@@ -7,7 +7,7 @@ import {
   playlistPath,
 } from "./paths";
 import { SCREENS, type ScreenId } from "./screens";
-import type { Playlist, PlaylistItem } from "./types";
+import { normalizeRotation, type Playlist, type PlaylistItem } from "./types";
 
 async function ensureDirs() {
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
@@ -24,7 +24,12 @@ export async function readPlaylist(screenId: ScreenId): Promise<Playlist> {
 
   try {
     const raw = await fs.readFile(target, "utf8");
-    return JSON.parse(raw) as Playlist;
+    const parsed = JSON.parse(raw) as Playlist;
+    parsed.items = (parsed.items || []).map((item) => ({
+      ...item,
+      rotation: normalizeRotation(item.rotation),
+    }));
+    return parsed;
   } catch {
     if (screenId === "1") {
       try {

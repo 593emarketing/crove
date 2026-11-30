@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getEnabledItems, readPlaylist, writePlaylist } from "@/lib/playlist";
 import { defaultScreenId, resolveScreenId } from "@/lib/screens";
-import type { PlaylistItem } from "@/lib/types";
+import {
+  normalizeRotation,
+  type PlaylistItem,
+  type Rotation,
+} from "@/lib/types";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -25,6 +29,7 @@ export async function GET(request: Request) {
       url: `/api/media/${item.id}`,
       originalName: item.originalName,
       mimeType: item.mimeType,
+      rotation: normalizeRotation(item.rotation),
     })),
   });
 }
@@ -36,7 +41,12 @@ export async function PATCH(request: Request) {
 
   const body = (await request.json()) as {
     screen?: string;
-    items?: Array<{ id: string; enabled?: boolean; order?: number }>;
+    items?: Array<{
+      id: string;
+      enabled?: boolean;
+      order?: number;
+      rotation?: Rotation;
+    }>;
   };
 
   if (!body.items?.length) {
@@ -52,6 +62,10 @@ export async function PATCH(request: Request) {
     if (!item) continue;
     if (typeof patch.enabled === "boolean") item.enabled = patch.enabled;
     if (typeof patch.order === "number") item.order = patch.order;
+    if (patch.rotation !== undefined) {
+      item.rotation = normalizeRotation(patch.rotation);
+    }
+    if (item.rotation === undefined) item.rotation = 0;
   }
 
   playlist.items = Array.from(byId.values()).sort((a, b) => a.order - b.order);

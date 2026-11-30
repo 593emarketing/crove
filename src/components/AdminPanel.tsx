@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { SCREENS, type ScreenId } from "@/lib/screens";
-import type { Playlist, PlaylistItem } from "@/lib/types";
+import {
+  nextRotation,
+  normalizeRotation,
+  type Playlist,
+  type PlaylistItem,
+} from "@/lib/types";
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -224,14 +229,27 @@ export default function AdminPanel() {
             <li key={item.id}>
               <div>
                 <strong>{item.originalName}</strong>
-                <span>{formatSize(item.size)}</span>
+                <span>
+                  {formatSize(item.size)} · {normalizeRotation(item.rotation)}°
+                </span>
               </div>
               <div className="admin-actions">
-                <button type="button" onClick={() => void move(item, -1)}>
+                <button type="button" onClick={() => void move(item, -1)} title="Yukarı">
                   ↑
                 </button>
-                <button type="button" onClick={() => void move(item, 1)}>
+                <button type="button" onClick={() => void move(item, 1)} title="Aşağı">
                   ↓
+                </button>
+                <button
+                  type="button"
+                  title="Ekranda döndür (0→90→180→270)"
+                  onClick={() =>
+                    void patchItem(item, {
+                      rotation: nextRotation(item.rotation),
+                    })
+                  }
+                >
+                  ↻ {normalizeRotation(item.rotation)}°
                 </button>
                 <button
                   type="button"

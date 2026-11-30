@@ -61,6 +61,7 @@ export async function POST(request: Request) {
     size: buffer.length,
     enabled: true,
     order: playlist.items.length,
+    rotation: 0,
     createdAt: new Date().toISOString(),
   };
 
