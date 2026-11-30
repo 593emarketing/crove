@@ -30,16 +30,36 @@ export function screenIdFromPort(port: string | number | null | undefined): Scre
   return null;
 }
 
-/** Prefer query/path, then Host port (works behind dual publish). */
+function portFromHostHeader(host: string): string | null {
+  if (!host) return null;
+  // strip IPv6 brackets if present
+  const cleaned = host.trim().replace(/^\[|\]$/g, "");
+  const idx = cleaned.lastIndexOf(":");
+  if (idx === -1) return null;
+  const maybePort = cleaned.slice(idx + 1);
+  return /^\d+$/.test(maybePort) ? maybePort : null;
+}
+
+/**
+ * Prefer query/path, then public publish ports (3010/3011).
+ * Ignore internal container port 3000 from x-forwarded-port.
+ */
 export function screenIdFromRequest(request: Request, pathScreen?: string | null): ScreenId {
   const url = new URL(request.url);
   const fromQuery = url.searchParams.get("screen");
   if (isScreenId(fromQuery)) return fromQuery;
   if (isScreenId(pathScreen)) return pathScreen;
 
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+  const host =
+    request.headers.get("host") ||
+    request.headers.get("x-forwarded-host") ||
+    "";
+  const hostPort = portFromHostHeader(host);
   const forwardedPort = request.headers.get("x-forwarded-port");
-  const hostPort = host.includes(":") ? host.split(":").pop() : "";
-  const fromPort = screenIdFromPort(forwardedPort || hostPort);
-  return fromPort ?? defaultScreenId();
+
+  // Only trust forwarded port when it is one of our public TV ports.
+  const publicForwarded = screenIdFromPort(forwardedPort);
+  const fromHost = screenIdFromPort(hostPort);
+
+  return publicForwarded ?? fromHost ?? defaultScreenId();
 }
