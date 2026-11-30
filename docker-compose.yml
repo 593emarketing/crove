@@ -1,6 +1,6 @@
 # Dokploy Compose — tek app, iki port
-# TV1: http://IP:3010/display
-# TV2: http://IP:3011/display
+# TV1: http://IP:3010
+# TV2: http://IP:3011
 # Admin: http://IP:3010/admin
 #
 # Environment: ADMIN_PASSWORD

@@ -1,5 +1,13 @@
-import { redirect } from "next/navigation";
+import DisplayPlayer from "@/components/DisplayPlayer";
 
-export default function Home() {
-  redirect("/display");
+export const dynamic = "force-dynamic";
+
+export const metadata = {
+  title: "Crove",
+  robots: { index: false, follow: false },
+};
+
+/** Root URL is the TV screen — port 3010 → TV1, 3011 → TV2 */
+export default function HomePage() {
+  return <DisplayPlayer />;
 }

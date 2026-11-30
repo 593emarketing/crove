@@ -35,7 +35,7 @@ export default function AdminPanel() {
   const selected =
     items.find((item) => item.id === selectedId) || items.find((item) => item.enabled) || items[0];
   const rotation = normalizeRotation(selected?.rotation);
-  const tvUrl = `http://${host}:${active.port}/display/${active.id}`;
+  const tvUrl = `http://${host}:${active.port}`;
   const adminUrl = `http://${host}:3010/admin`;
 
   useEffect(() => {

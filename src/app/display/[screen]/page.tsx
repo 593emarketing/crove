@@ -1,13 +1,8 @@
-import DisplayPlayer from "@/components/DisplayPlayer";
+import { redirect } from "next/navigation";
 import { isScreenId } from "@/lib/screens";
 import { notFound } from "next/navigation";
 
-export const dynamic = "force-dynamic";
-
-export function generateStaticParams() {
-  return [{ screen: "1" }, { screen: "2" }];
-}
-
+/** Legacy /display/1|/display/2 → root (port already selects screen) */
 export default async function DisplayScreenPage({
   params,
 }: {
@@ -15,5 +10,5 @@ export default async function DisplayScreenPage({
 }) {
   const { screen } = await params;
   if (!isScreenId(screen)) notFound();
-  return <DisplayPlayer screenId={screen} />;
+  redirect("/");
 }

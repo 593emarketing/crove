@@ -6,11 +6,11 @@ Dokploy üzerinde IP:port ile iki ayrı TV ekranı. Domain sonra eklenebilir.
 
 | Ekran | URL |
 |-------|-----|
-| TV 1 | `http://IP:3010/display` |
-| TV 2 | `http://IP:3011/display` |
-| Admin | `http://IP:3010/admin` (veya `:3011/admin`) |
+| TV 1 | `http://IP:3010` |
+| TV 2 | `http://IP:3011` |
+| Admin | `http://IP:3010/admin` |
 
-Admin’de **TV 1 · :3010** / **TV 2 · :3011** sekmeleriyle ayrı video yüklenir.
+Port ekranı seçer; Admin’de **TV 1 / TV 2** sekmeleriyle ayrı video yüklenir.
 
 Varsayılan şifre: `crove-admin` (`ADMIN_PASSWORD`).
 
