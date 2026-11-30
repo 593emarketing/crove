@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useScreenId } from "@/hooks/useScreenId";
 import type { ScreenId } from "@/lib/screens";
 import {
@@ -24,8 +31,6 @@ type StageLayout = {
 };
 
 function layoutForMount(mount: Rotation, vw: number, vh: number): StageLayout {
-  // Portrait-mounted TV + landscape OS: rotate the full stage with pixel sizes
-  // (vh/vw + CSS-only transforms fail on many Smart TV browsers).
   if (mount === 90) {
     return {
       width: vh,
@@ -54,12 +59,31 @@ function layoutForMount(mount: Rotation, vw: number, vh: number): StageLayout {
   };
 }
 
+async function playVideo(video: HTMLVideoElement) {
+  try {
+    video.muted = false;
+    await video.play();
+  } catch {
+    try {
+      video.muted = true;
+      await video.play();
+    } catch {
+      // retry shortly on stubborn TV browsers
+      window.setTimeout(() => {
+        void video.play().catch(() => undefined);
+      }, 500);
+    }
+  }
+}
+
 export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: ScreenId }) {
   const screenId = useScreenId(forcedScreen);
   const [ready, setReady] = useState(Boolean(forcedScreen));
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const activeRef = useRef<HTMLVideoElement>(null);
+  const nextRef = useRef<HTMLVideoElement>(null);
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
+  const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
   const [mountRotation, setMountRotation] = useState<Rotation>(90);
   const [viewport, setViewport] = useState({ w: 1920, h: 1080 });
 
@@ -112,37 +136,8 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     return () => window.clearInterval(timer);
   }, [loadPlaylist, ready]);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !items.length) return;
-
-    const play = async () => {
-      try {
-        video.muted = false;
-        await video.play();
-      } catch {
-        try {
-          video.muted = true;
-          await video.play();
-        } catch {
-          window.setTimeout(() => {
-            void video.play().catch(() => undefined);
-          }, 1000);
-        }
-      }
-    };
-
-    void play();
-  }, [items, index, mountRotation, viewport]);
-
-  const goNext = () => {
-    if (!items.length) return;
-    setIndex((current) => (current + 1) % items.length);
-  };
-
   const current = items[index];
-  // With mount rotation active, ignore per-video rotation to avoid double-spin
-  // (admin "video 90" + "mount 90" was keeping content looking landscape).
+  const single = items.length === 1;
   const itemRotation =
     mountRotation === 0 ? normalizeRotation(current?.rotation) : 0;
 
@@ -151,10 +146,79 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     [mountRotation, viewport.h, viewport.w],
   );
 
+  // Keep the visible video playing; never blank the screen between loops/switches.
+  useEffect(() => {
+    if (!current) return;
+    const video = activeSlot === 0 ? activeRef.current : nextRef.current;
+    if (!video) return;
+    video.loop = single;
+    if (video.getAttribute("src") !== current.url) {
+      video.src = current.url;
+      video.load();
+    }
+    void playVideo(video);
+  }, [activeSlot, current, single, mountRotation, viewport.w, viewport.h]);
+
+  const goNext = useCallback(() => {
+    if (items.length <= 1) {
+      // single video: HTML loop handles restart; keep playing if loop missed
+      const video = activeSlot === 0 ? activeRef.current : nextRef.current;
+      if (video) {
+        video.currentTime = 0;
+        void playVideo(video);
+      }
+      return;
+    }
+
+    const nextIndex = (index + 1) % items.length;
+    const nextItem = items[nextIndex];
+    if (!nextItem) return;
+
+    const incomingSlot: 0 | 1 = activeSlot === 0 ? 1 : 0;
+    const incoming = incomingSlot === 0 ? activeRef.current : nextRef.current;
+    if (!incoming) {
+      setIndex(nextIndex);
+      return;
+    }
+
+    const reveal = () => {
+      void playVideo(incoming).then(() => {
+        setActiveSlot(incomingSlot);
+        setIndex(nextIndex);
+      });
+    };
+
+    incoming.onloadeddata = () => {
+      incoming.onloadeddata = null;
+      reveal();
+    };
+    incoming.onerror = () => {
+      incoming.onerror = null;
+      setIndex(nextIndex);
+      setActiveSlot(incomingSlot);
+    };
+
+    incoming.src = nextItem.url;
+    incoming.load();
+    // If already buffered enough, reveal immediately
+    if (incoming.readyState >= 2) reveal();
+  }, [activeSlot, index, items]);
+
+  const videoStyle: CSSProperties = {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    objectFit: "contain",
+    background: "#000",
+    transform: itemRotation ? `rotate(${itemRotation}deg)` : "none",
+    transformOrigin: "center center",
+  };
+
   return (
     <main
       className="display-root"
-      style={{ width: viewport.w, height: viewport.h }}
+      style={{ width: viewport.w, height: viewport.h, background: "#000" }}
     >
       <div
         className="display-stage"
@@ -168,44 +232,38 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
           transformOrigin: "top left",
           background: "#000",
           overflow: "hidden",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
         }}
       >
-        {current && (
-          <video
-            key={`${current.id}-${mountRotation}-${itemRotation}-${stage.width}x${stage.height}`}
-            ref={videoRef}
-            className="display-video"
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "contain",
-              background: "#000",
-              transform: itemRotation ? `rotate(${itemRotation}deg)` : "none",
-              transformOrigin: "center center",
-            }}
-            src={current.url}
-            playsInline
-            autoPlay
-            muted
-            preload="auto"
-            controls={false}
-            disablePictureInPicture
-            onEnded={goNext}
-            onError={goNext}
-            onLoadedData={() => {
-              const video = videoRef.current;
-              if (!video) return;
-              video.muted = false;
-              void video.play().catch(() => {
-                video.muted = true;
-                void video.play().catch(() => undefined);
-              });
-            }}
-          />
-        )}
+        <video
+          ref={activeRef}
+          style={{
+            ...videoStyle,
+            opacity: current && activeSlot === 0 ? 1 : 0,
+            zIndex: activeSlot === 0 ? 2 : 1,
+          }}
+          playsInline
+          autoPlay
+          muted
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          onEnded={goNext}
+        />
+        <video
+          ref={nextRef}
+          style={{
+            ...videoStyle,
+            opacity: current && activeSlot === 1 ? 1 : 0,
+            zIndex: activeSlot === 1 ? 2 : 1,
+          }}
+          playsInline
+          autoPlay
+          muted
+          preload="auto"
+          controls={false}
+          disablePictureInPicture
+          onEnded={goNext}
+        />
       </div>
     </main>
   );
