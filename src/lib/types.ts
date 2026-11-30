@@ -27,9 +27,9 @@ export function normalizeRotation(value: unknown): Rotation {
   return 0;
 }
 
-/** Default for inverted / portrait-mounted TVs with landscape browser. */
+/** Default mount angle; prefer baking orientation into the video file. */
 export function normalizeMountRotation(value: unknown): Rotation {
-  if (value === undefined || value === null) return 180;
+  if (value === undefined || value === null) return 0;
   return normalizeRotation(value);
 }
 
