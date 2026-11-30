@@ -1,45 +1,34 @@
 # Crove — Dikey TV Video Menü
 
-Dokploy üzerinde IP ile açılan, playlist’teki videoları sürekli döndüren menü ekranı.
+Dokploy üzerinde IP:port ile iki ayrı TV ekranı. Domain sonra eklenebilir.
 
-## Adresler
+## Adresler (sunucu IP)
 
-| Sayfa | URL |
+| Ekran | URL |
 |-------|-----|
-| TV ekranı | `http://SUNUCU_IP:3000/display` |
-| Admin | `http://SUNUCU_IP:3000/admin` |
+| TV 1 | `http://IP:3010/display` |
+| TV 2 | `http://IP:3011/display` |
+| Admin | `http://IP:3010/admin` (veya `:3011/admin`) |
 
-Varsayılan admin şifresi: `crove-admin` (`ADMIN_PASSWORD` ile değiştirin).
+Admin’de **TV 1 · :3010** / **TV 2 · :3011** sekmeleriyle ayrı video yüklenir.
+
+Varsayılan şifre: `crove-admin` (`ADMIN_PASSWORD`).
+
+## Neden 3010 / 3011?
+
+Dokploy paneli genelde `:3000` kullanır. Crove bu yüzden `3010` ve `3011` publish eder.
 
 ## Yerel geliştirme
 
 ```bash
 cp .env.example .env
 npm install
-npm run dev
+SCREEN_ID=1 npm run dev
 ```
 
-## Dokploy (Docker)
+## Dokploy
 
-1. Bu repo’yu Dokploy’a bağlayın (Dockerfile veya `docker-compose.yml`).
-2. Port: `3000` — şimdilik domain olmadan IP ile erişin.
-3. Environment: `ADMIN_PASSWORD=guclu-sifre`
-4. Volume: `/app/data` kalıcı olsun (videolar kaybolmasın).
-
-```bash
-docker compose up -d --build
-```
-
-## TV kurulumu
-
-1. Televizyonu dikey (portrait) monte edin.
-2. Tarayıcıyı açın → `http://IP:3000/display`
-3. Tam ekran / kiosk modu.
-4. Uyku ve ekran koruyucuyu kapatın.
-5. İlk açılışta ses için bir kez dokunun (tarayıcı kısıtı).
-
-## Notlar
-
-- Desteklenen formatlar: mp4, webm, mov
-- Dikey ekran için portrait (9:16) video önerilir; landscape videolar siyah şeritli gösterilir
-- Playlist her 60 saniyede bir yenilenir; admin’den eklenen videolar kısa sürede ekrana düşer
+1. Compose: `docker-compose.yml`
+2. Environment: `ADMIN_PASSWORD=...`
+3. Deploy
+4. TV’lerde ilgili IP:port `/display` açın

@@ -1,6 +1,12 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { DATA_DIR, PLAYLIST_PATH, VIDEOS_DIR } from "./paths";
+import {
+  DATA_DIR,
+  LEGACY_PLAYLIST_PATH,
+  VIDEOS_DIR,
+  playlistPath,
+} from "./paths";
+import { SCREENS, type ScreenId } from "./screens";
 import type { Playlist, PlaylistItem } from "./types";
 
 async function ensureDirs() {
@@ -8,29 +14,76 @@ async function ensureDirs() {
   await fs.mkdir(DATA_DIR, { recursive: true });
 }
 
-export async function readPlaylist(): Promise<Playlist> {
+function emptyPlaylist(): Playlist {
+  return { items: [], updatedAt: new Date().toISOString() };
+}
+
+export async function readPlaylist(screenId: ScreenId): Promise<Playlist> {
   await ensureDirs();
+  const target = playlistPath(screenId);
+
   try {
-    const raw = await fs.readFile(PLAYLIST_PATH, "utf8");
+    const raw = await fs.readFile(target, "utf8");
     return JSON.parse(raw) as Playlist;
   } catch {
-    const empty: Playlist = { items: [], updatedAt: new Date().toISOString() };
-    await writePlaylist(empty);
+    if (screenId === "1") {
+      try {
+        const legacy = await fs.readFile(LEGACY_PLAYLIST_PATH, "utf8");
+        const parsed = JSON.parse(legacy) as Playlist;
+        await writePlaylist(screenId, parsed);
+        return parsed;
+      } catch {
+        // no legacy
+      }
+    }
+    const empty = emptyPlaylist();
+    await writePlaylist(screenId, empty);
     return empty;
   }
 }
 
-export async function writePlaylist(playlist: Playlist): Promise<void> {
+export async function writePlaylist(
+  screenId: ScreenId,
+  playlist: Playlist,
+): Promise<void> {
   await ensureDirs();
   playlist.updatedAt = new Date().toISOString();
-  await fs.writeFile(PLAYLIST_PATH, JSON.stringify(playlist, null, 2), "utf8");
+  await fs.writeFile(playlistPath(screenId), JSON.stringify(playlist, null, 2), "utf8");
 }
 
-export async function getEnabledItems(): Promise<PlaylistItem[]> {
-  const playlist = await readPlaylist();
+export async function getEnabledItems(screenId: ScreenId): Promise<PlaylistItem[]> {
+  const playlist = await readPlaylist(screenId);
   return playlist.items
     .filter((item) => item.enabled)
     .sort((a, b) => a.order - b.order);
+}
+
+export async function findItemAnywhere(
+  id: string,
+): Promise<{ screenId: ScreenId; item: PlaylistItem } | null> {
+  for (const screen of SCREENS) {
+    const playlist = await readPlaylist(screen.id);
+    const item = playlist.items.find((entry) => entry.id === id);
+    if (item) return { screenId: screen.id, item };
+  }
+  return null;
+}
+
+export async function isFileUsedElsewhere(
+  filename: string,
+  exceptScreen: ScreenId,
+  exceptId: string,
+): Promise<boolean> {
+  for (const screen of SCREENS) {
+    const playlist = await readPlaylist(screen.id);
+    const used = playlist.items.some(
+      (entry) =>
+        entry.filename === filename &&
+        !(screen.id === exceptScreen && entry.id === exceptId),
+    );
+    if (used) return true;
+  }
+  return false;
 }
 
 export function videoPath(filename: string): string {

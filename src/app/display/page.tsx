@@ -1,4 +1,7 @@
 import DisplayPlayer from "@/components/DisplayPlayer";
+import { defaultScreenId } from "@/lib/screens";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Crove Ekran",
@@ -6,5 +9,6 @@ export const metadata = {
 };
 
 export default function DisplayPage() {
-  return <DisplayPlayer />;
+  const screenId = defaultScreenId();
+  return <DisplayPlayer screenId={screenId} />;
 }

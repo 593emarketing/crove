@@ -4,7 +4,13 @@ import path from "path";
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { VIDEOS_DIR } from "@/lib/paths";
-import { readPlaylist, writePlaylist, videoPath } from "@/lib/playlist";
+import {
+  isFileUsedElsewhere,
+  readPlaylist,
+  videoPath,
+  writePlaylist,
+} from "@/lib/playlist";
+import { defaultScreenId, resolveScreenId } from "@/lib/screens";
 import type { PlaylistItem } from "@/lib/types";
 
 const ALLOWED = new Set([
@@ -21,6 +27,10 @@ export async function POST(request: Request) {
 
   const form = await request.formData();
   const file = form.get("file");
+  const screenId = resolveScreenId(
+    typeof form.get("screen") === "string" ? String(form.get("screen")) : null,
+    defaultScreenId(),
+  );
 
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "Dosya gerekli" }, { status: 400 });
@@ -42,7 +52,7 @@ export async function POST(request: Request) {
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
   await fs.writeFile(videoPath(filename), buffer);
 
-  const playlist = await readPlaylist();
+  const playlist = await readPlaylist(screenId);
   const item: PlaylistItem = {
     id,
     filename,
@@ -55,9 +65,9 @@ export async function POST(request: Request) {
   };
 
   playlist.items.push(item);
-  await writePlaylist(playlist);
+  await writePlaylist(screenId, playlist);
 
-  return NextResponse.json(item, { status: 201 });
+  return NextResponse.json({ ...item, screenId }, { status: 201 });
 }
 
 export async function DELETE(request: Request) {
@@ -67,11 +77,12 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
+  const screenId = resolveScreenId(searchParams.get("screen"), defaultScreenId());
   if (!id) {
     return NextResponse.json({ error: "id gerekli" }, { status: 400 });
   }
 
-  const playlist = await readPlaylist();
+  const playlist = await readPlaylist(screenId);
   const item = playlist.items.find((entry) => entry.id === id);
   if (!item) {
     return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
@@ -81,12 +92,15 @@ export async function DELETE(request: Request) {
     .filter((entry) => entry.id !== id)
     .map((entry, index) => ({ ...entry, order: index }));
 
-  await writePlaylist(playlist);
+  await writePlaylist(screenId, playlist);
 
-  try {
-    await fs.unlink(videoPath(item.filename));
-  } catch {
-    // file may already be gone
+  const shared = await isFileUsedElsewhere(item.filename, screenId, id);
+  if (!shared) {
+    try {
+      await fs.unlink(videoPath(item.filename));
+    } catch {
+      // file may already be gone
+    }
   }
 
   return NextResponse.json({ ok: true });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ScreenId } from "@/lib/screens";
 
 type DisplayItem = {
   id: string;
@@ -9,7 +10,7 @@ type DisplayItem = {
   mimeType: string;
 };
 
-export default function DisplayPlayer() {
+export default function DisplayPlayer({ screenId }: { screenId: ScreenId }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
@@ -20,7 +21,9 @@ export default function DisplayPlayer() {
 
   const loadPlaylist = useCallback(async () => {
     try {
-      const res = await fetch("/api/playlist", { cache: "no-store" });
+      const res = await fetch(`/api/playlist?screen=${screenId}`, {
+        cache: "no-store",
+      });
       if (!res.ok) throw new Error("playlist");
       const data = (await res.json()) as { items: DisplayItem[] };
       setItems(data.items);
@@ -31,7 +34,7 @@ export default function DisplayPlayer() {
     } catch {
       setStatus("error");
     }
-  }, []);
+  }, [screenId]);
 
   useEffect(() => {
     void loadPlaylist();
@@ -91,9 +94,9 @@ export default function DisplayPlayer() {
       {status === "loading" && <p className="display-message">Yükleniyor…</p>}
       {status === "empty" && (
         <p className="display-message">
-          Henüz video yok.
+          TV {screenId} — henüz video yok.
           <br />
-          <span>/admin adresinden yükleyin</span>
+          <span>/admin panelinden bu ekrana video yükleyin</span>
         </p>
       )}
       {status === "error" && (

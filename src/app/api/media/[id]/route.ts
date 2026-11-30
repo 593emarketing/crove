@@ -1,21 +1,20 @@
 import { createReadStream, promises as fs } from "fs";
 import { Readable } from "stream";
 import { NextResponse } from "next/server";
-import { readPlaylist, videoPath } from "@/lib/playlist";
+import { findItemAnywhere, videoPath } from "@/lib/playlist";
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const playlist = await readPlaylist();
-  const item = playlist.items.find((entry) => entry.id === id);
+  const found = await findItemAnywhere(id);
 
-  if (!item) {
+  if (!found) {
     return NextResponse.json({ error: "Bulunamadı" }, { status: 404 });
   }
 
-  const file = videoPath(item.filename);
+  const file = videoPath(found.item.filename);
   let stat;
   try {
     stat = await fs.stat(file);
@@ -25,6 +24,7 @@ export async function GET(
 
   const size = stat.size;
   const range = request.headers.get("range");
+  const contentType = found.item.mimeType || "video/mp4";
 
   if (range) {
     const match = /bytes=(\d+)-(\d*)/.exec(range);
@@ -33,7 +33,9 @@ export async function GET(
     }
 
     const start = Number(match[1]);
-    const end = match[2] ? Number(match[2]) : Math.min(start + 1024 * 1024 - 1, size - 1);
+    const end = match[2]
+      ? Number(match[2])
+      : Math.min(start + 1024 * 1024 - 1, size - 1);
 
     if (start >= size || end >= size) {
       return new NextResponse(null, {
@@ -51,7 +53,7 @@ export async function GET(
         "Content-Range": `bytes ${start}-${end}/${size}`,
         "Accept-Ranges": "bytes",
         "Content-Length": String(end - start + 1),
-        "Content-Type": item.mimeType || "video/mp4",
+        "Content-Type": contentType,
         "Cache-Control": "public, max-age=3600",
       },
     });
@@ -64,7 +66,7 @@ export async function GET(
     headers: {
       "Content-Length": String(size),
       "Accept-Ranges": "bytes",
-      "Content-Type": item.mimeType || "video/mp4",
+      "Content-Type": contentType,
       "Cache-Control": "public, max-age=3600",
     },
   });

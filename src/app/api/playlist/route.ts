@@ -1,22 +1,25 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { getEnabledItems, readPlaylist, writePlaylist } from "@/lib/playlist";
+import { defaultScreenId, resolveScreenId } from "@/lib/screens";
 import type { PlaylistItem } from "@/lib/types";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const all = searchParams.get("all") === "1";
+  const screenId = resolveScreenId(searchParams.get("screen"), defaultScreenId());
 
   if (all) {
     if (!(await isAuthenticated())) {
       return NextResponse.json({ error: "Yetkisiz" }, { status: 401 });
     }
-    const playlist = await readPlaylist();
-    return NextResponse.json(playlist);
+    const playlist = await readPlaylist(screenId);
+    return NextResponse.json({ ...playlist, screenId });
   }
 
-  const items = await getEnabledItems();
+  const items = await getEnabledItems(screenId);
   return NextResponse.json({
+    screenId,
     items: items.map((item) => ({
       id: item.id,
       url: `/api/media/${item.id}`,
@@ -32,6 +35,7 @@ export async function PATCH(request: Request) {
   }
 
   const body = (await request.json()) as {
+    screen?: string;
     items?: Array<{ id: string; enabled?: boolean; order?: number }>;
   };
 
@@ -39,7 +43,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "items gerekli" }, { status: 400 });
   }
 
-  const playlist = await readPlaylist();
+  const screenId = resolveScreenId(body.screen, defaultScreenId());
+  const playlist = await readPlaylist(screenId);
   const byId = new Map(playlist.items.map((item) => [item.id, item]));
 
   for (const patch of body.items) {
@@ -54,6 +59,6 @@ export async function PATCH(request: Request) {
     item.order = index;
   });
 
-  await writePlaylist(playlist);
-  return NextResponse.json(playlist);
+  await writePlaylist(screenId, playlist);
+  return NextResponse.json({ ...playlist, screenId });
 }
