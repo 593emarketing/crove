@@ -1,13 +1,14 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #0c0c0c;
-  --fg: #f3f3f3;
-  --muted: #9a9a9a;
+  --bg: #0b0b0b;
+  --fg: #f4f4f4;
+  --muted: #9b9b9b;
   --accent: #e8c36a;
-  --card: #161616;
-  --line: #2a2a2a;
+  --card: #141414;
+  --line: #2c2c2c;
   --danger: #d45d5d;
+  --ok: #3f8f6b;
 }
 
 @theme inline {
@@ -34,6 +35,7 @@ a {
   color: var(--accent);
 }
 
+/* —— TV display (kiosk): only video —— */
 .display-root {
   position: fixed;
   inset: 0;
@@ -41,6 +43,7 @@ a {
   display: grid;
   place-items: center;
   overflow: hidden;
+  cursor: none;
 }
 
 .display-video {
@@ -67,31 +70,9 @@ a {
   transform: rotate(270deg);
 }
 
-.display-message {
-  color: #ddd;
-  text-align: center;
-  font-size: clamp(1rem, 3vw, 1.5rem);
-  line-height: 1.5;
+/* —— Admin —— */
+.admin-loading {
   padding: 2rem;
-}
-
-.display-message span {
-  color: var(--muted);
-  font-size: 0.85em;
-}
-
-.display-unlock {
-  position: fixed;
-  inset: auto 0 2rem 0;
-  margin: 0 auto;
-  width: max-content;
-  border: 0;
-  border-radius: 999px;
-  padding: 0.85rem 1.4rem;
-  background: rgba(232, 195, 106, 0.95);
-  color: #111;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .admin-shell {
@@ -100,6 +81,10 @@ a {
   padding: 1.5rem;
   display: grid;
   gap: 1rem;
+}
+
+.admin-shell-wide {
+  width: min(1100px, 100%);
 }
 
 .admin-header {
@@ -113,6 +98,14 @@ a {
 .admin-login h1,
 .admin-card h2 {
   margin: 0 0 0.35rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.admin-card h2 em {
+  font-style: normal;
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .admin-header p,
@@ -120,14 +113,15 @@ a {
 .admin-muted {
   margin: 0;
   color: var(--muted);
+  line-height: 1.45;
 }
 
 .admin-card,
 .admin-login {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 1.25rem;
+  border-radius: 18px;
+  padding: 1.2rem;
 }
 
 .admin-login {
@@ -173,6 +167,11 @@ a {
   width: fit-content;
 }
 
+.upload-btn.busy {
+  opacity: 0.7;
+  pointer-events: none;
+}
+
 .admin-shell button.ghost {
   background: transparent;
 }
@@ -181,6 +180,11 @@ a {
   color: #fff;
   background: var(--danger);
   border-color: transparent;
+}
+
+.admin-shell button.ok {
+  background: color-mix(in srgb, var(--ok) 35%, #1a1a1a);
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
 }
 
 .admin-error {
@@ -193,22 +197,155 @@ a {
   color: var(--accent);
 }
 
+.admin-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.admin-stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.preview-card {
+  position: sticky;
+  top: 1rem;
+}
+
+.preview-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.85rem;
+}
+
+.preview-head span {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.tv-frame {
+  background: #050505;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  padding: 0.7rem;
+}
+
+.tv-screen {
+  aspect-ratio: 9 / 16;
+  width: 100%;
+  max-height: 520px;
+  margin: 0 auto;
+  background: #000;
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+.preview-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  transform-origin: center center;
+}
+
+.preview-video.rot-90 {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  transform: rotate(90deg) scale(1.78);
+}
+
+.preview-video.rot-180 {
+  transform: rotate(180deg);
+}
+
+.preview-video.rot-270 {
+  width: 100%;
+  height: 100%;
+  transform: rotate(270deg) scale(1.78);
+}
+
+.preview-empty {
+  color: var(--muted);
+  margin: 0;
+}
+
+.rotate-bar {
+  margin-top: 0.9rem;
+}
+
+.rotate-bar p {
+  margin: 0 0 0.45rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.rotate-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.rotate-options button.active {
+  background: var(--accent);
+  color: #111;
+  border-color: transparent;
+  font-weight: 700;
+}
+
+.link-row {
+  margin-top: 0.9rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.link-row code,
+.admin-foot code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.78rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+
 .admin-list {
   list-style: none;
   margin: 1rem 0 0;
   padding: 0;
   display: grid;
-  gap: 0.75rem;
+  gap: 0.65rem;
 }
 
 .admin-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  align-items: center;
+  display: grid;
+  gap: 0.65rem;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 0.85rem;
+  border-radius: 14px;
+  padding: 0.75rem;
+  background: #101010;
+}
+
+.admin-list li.selected {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.item-select {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  text-align: left;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 0 !important;
+  color: inherit;
+  cursor: pointer;
 }
 
 .admin-list strong {
@@ -217,7 +354,7 @@ a {
 
 .admin-list span {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 
 .admin-actions {
@@ -239,6 +376,14 @@ a {
   color: var(--fg);
   padding: 0.55rem 1rem;
   cursor: pointer;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.screen-tabs button small {
+  color: var(--muted);
+  font-size: 0.8em;
 }
 
 .screen-tabs button.active {
@@ -248,9 +393,26 @@ a {
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
-  .admin-list li {
-    flex-direction: column;
-    align-items: stretch;
+.screen-tabs button.active small {
+  color: #333;
+}
+
+.admin-foot {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 900px) {
+  .admin-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-card {
+    position: static;
+  }
+
+  .tv-screen {
+    max-width: 280px;
   }
 }

@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { SCREENS, type ScreenId } from "@/lib/screens";
 import {
-  nextRotation,
   normalizeRotation,
   type Playlist,
   type PlaylistItem,
+  type Rotation,
 } from "@/lib/types";
+
+const ROTATIONS: Rotation[] = [0, 90, 180, 270];
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -22,8 +24,23 @@ export default function AdminPanel() {
   const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [host, setHost] = useState("SUNUCU_IP");
 
   const active = SCREENS.find((screen) => screen.id === screenId) || SCREENS[0];
+  const items = useMemo(
+    () => [...(playlist?.items || [])].sort((a, b) => a.order - b.order),
+    [playlist],
+  );
+  const selected =
+    items.find((item) => item.id === selectedId) || items.find((item) => item.enabled) || items[0];
+  const rotation = normalizeRotation(selected?.rotation);
+  const tvUrl = `http://${host}:${active.port}/display`;
+  const adminUrl = `http://${host}:${active.port}/admin`;
+
+  useEffect(() => {
+    setHost(window.location.hostname || "SUNUCU_IP");
+  }, []);
 
   const refreshAuth = useCallback(async () => {
     const res = await fetch("/api/auth");
@@ -39,7 +56,12 @@ export default function AdminPanel() {
       setAuthed(false);
       return;
     }
-    setPlaylist((await res.json()) as Playlist);
+    const data = (await res.json()) as Playlist;
+    setPlaylist(data);
+    setSelectedId((current) => {
+      if (current && data.items.some((item) => item.id === current)) return current;
+      return data.items[0]?.id ?? null;
+    });
   }, [screenId]);
 
   useEffect(() => {
@@ -86,8 +108,10 @@ export default function AdminPanel() {
         const err = (await res.json()) as { error?: string };
         throw new Error(err.error || "Yükleme başarısız");
       }
-      setMessage(`${file.name} → ${active.label} (:${active.port}) yüklendi`);
+      const created = (await res.json()) as PlaylistItem;
+      setMessage(`${file.name} yüklendi`);
       await loadPlaylist();
+      setSelectedId(created.id);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Yükleme hatası");
     } finally {
@@ -138,14 +162,14 @@ export default function AdminPanel() {
   };
 
   if (authed === null) {
-    return <p className="admin-muted">Kontrol ediliyor…</p>;
+    return <p className="admin-muted admin-loading">Kontrol ediliyor…</p>;
   }
 
   if (!authed) {
     return (
       <form className="admin-login" onSubmit={(e) => void login(e)}>
         <h1>Crove Admin</h1>
-        <p>Video menü yönetimine giriş</p>
+        <p>Menü TV yönetimi</p>
         <input
           type="password"
           value={password}
@@ -159,14 +183,14 @@ export default function AdminPanel() {
     );
   }
 
-  const items = [...(playlist?.items || [])].sort((a, b) => a.order - b.order);
-
   return (
-    <div className="admin-shell">
+    <div className="admin-shell admin-shell-wide">
       <header className="admin-header">
         <div>
           <h1>Crove Admin</h1>
-          <p>İki TV için ayrı playlist — domain gelene kadar IP:port</p>
+          <p>
+            {active.label} · port {active.port} — TV’de yalnızca menü videosu görünür
+          </p>
         </div>
         <button type="button" className="ghost" onClick={() => void logout()}>
           Çıkış
@@ -182,89 +206,135 @@ export default function AdminPanel() {
             onClick={() => {
               setScreenId(screen.id);
               setMessage("");
+              setSelectedId(null);
             }}
           >
-            {screen.label} · :{screen.port}
+            {screen.label}
+            <small>:{screen.port}</small>
           </button>
         ))}
       </div>
 
-      <section className="admin-card">
-        <h2>{active.label} ekranı</h2>
-        <p className="admin-muted">
-          TV adresi:{" "}
-          <a href={`http://SUNUCU_IP:${active.port}/display`} target="_blank" rel="noreferrer">
-            http://IP:{active.port}/display
-          </a>
-          {" · "}
-          <a href={`http://127.0.0.1:${active.port}/display`} target="_blank" rel="noreferrer">
-            Önizleme yolu
-          </a>
-        </p>
-      </section>
-
-      <section className="admin-card">
-        <h2>Video yükle → {active.label}</h2>
-        <p className="admin-muted">mp4 / webm / mov — dikey TV için portrait video önerilir.</p>
-        <label className="upload-btn">
-          {uploading ? "Yükleniyor…" : `${active.label} için dosya seç`}
-          <input
-            type="file"
-            accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
-            disabled={uploading}
-            onChange={(e) => void upload(e)}
-            hidden
-          />
-        </label>
-        {message && <p className="admin-message">{message}</p>}
-      </section>
-
-      <section className="admin-card">
-        <h2>
-          {active.label} playlist ({items.length})
-        </h2>
-        {!items.length && <p className="admin-muted">Bu ekranda henüz video yok.</p>}
-        <ul className="admin-list">
-          {items.map((item) => (
-            <li key={item.id}>
-              <div>
-                <strong>{item.originalName}</strong>
-                <span>
-                  {formatSize(item.size)} · {normalizeRotation(item.rotation)}°
-                </span>
+      <div className="admin-grid">
+        <section className="admin-card preview-card">
+          <div className="preview-head">
+            <h2>Canlı önizleme</h2>
+            <span>{rotation}°</span>
+          </div>
+          <div className="tv-frame">
+            <div className="tv-screen">
+              {selected ? (
+                <video
+                  key={`${selected.id}-${rotation}`}
+                  className={`preview-video rot-${rotation}`}
+                  src={`/api/media/${selected.id}`}
+                  muted
+                  playsInline
+                  autoPlay
+                  loop
+                  controls={false}
+                />
+              ) : (
+                <p className="preview-empty">Video yok</p>
+              )}
+            </div>
+          </div>
+          {selected && (
+            <div className="rotate-bar">
+              <p>Döndür</p>
+              <div className="rotate-options">
+                {ROTATIONS.map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    className={rotation === deg ? "active" : ""}
+                    onClick={() => void patchItem(selected, { rotation: deg })}
+                  >
+                    {deg}°
+                  </button>
+                ))}
               </div>
-              <div className="admin-actions">
-                <button type="button" onClick={() => void move(item, -1)} title="Yukarı">
-                  ↑
-                </button>
-                <button type="button" onClick={() => void move(item, 1)} title="Aşağı">
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  title="Ekranda döndür (0→90→180→270)"
-                  onClick={() =>
-                    void patchItem(item, {
-                      rotation: nextRotation(item.rotation),
-                    })
-                  }
-                >
-                  ↻ {normalizeRotation(item.rotation)}°
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void patchItem(item, { enabled: !item.enabled })}
-                >
-                  {item.enabled ? "Açık" : "Kapalı"}
-                </button>
-                <button type="button" className="danger" onClick={() => void remove(item)}>
-                  Sil
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+            </div>
+          )}
+          <div className="link-row">
+            <a href={tvUrl} target="_blank" rel="noreferrer">
+              TV ekranını aç
+            </a>
+            <code>{tvUrl}</code>
+          </div>
+        </section>
+
+        <div className="admin-stack">
+          <section className="admin-card">
+            <h2>Video yükle</h2>
+            <p className="admin-muted">
+              mp4 / webm / mov. Yatay çekildiyse önizlemede 90° veya 270° seçin.
+            </p>
+            <label className={`upload-btn ${uploading ? "busy" : ""}`}>
+              {uploading ? "Yükleniyor…" : "Dosya seç / sürükle"}
+              <input
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
+                disabled={uploading}
+                onChange={(e) => void upload(e)}
+                hidden
+              />
+            </label>
+            {message && <p className="admin-message">{message}</p>}
+          </section>
+
+          <section className="admin-card">
+            <h2>
+              Playlist <em>{items.length}</em>
+            </h2>
+            {!items.length && <p className="admin-muted">Bu ekranda henüz video yok.</p>}
+            <ul className="admin-list">
+              {items.map((item, index) => {
+                const deg = normalizeRotation(item.rotation);
+                const isActive = selected?.id === item.id;
+                return (
+                  <li key={item.id} className={isActive ? "selected" : ""}>
+                    <button
+                      type="button"
+                      className="item-select"
+                      onClick={() => setSelectedId(item.id)}
+                    >
+                      <strong>
+                        {index + 1}. {item.originalName}
+                      </strong>
+                      <span>
+                        {formatSize(item.size)} · {deg}° · {item.enabled ? "yayında" : "kapalı"}
+                      </span>
+                    </button>
+                    <div className="admin-actions">
+                      <button type="button" onClick={() => void move(item, -1)} title="Yukarı">
+                        ↑
+                      </button>
+                      <button type="button" onClick={() => void move(item, 1)} title="Aşağı">
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className={item.enabled ? "ok" : ""}
+                        onClick={() => void patchItem(item, { enabled: !item.enabled })}
+                      >
+                        {item.enabled ? "Açık" : "Kapalı"}
+                      </button>
+                      <button type="button" className="danger" onClick={() => void remove(item)}>
+                        Sil
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+
+          <p className="admin-foot">
+            Admin: <code>{adminUrl}</code>
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
