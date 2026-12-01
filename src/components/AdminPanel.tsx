@@ -336,7 +336,9 @@ export default function AdminPanel() {
         <div className="admin-stack">
           <section className="admin-card">
             <h2>Video yükle</h2>
-            <p className="admin-muted">mp4 / webm / mov</p>
+            <p className="admin-muted">
+              mp4 / webm / mov · yükleme otomatik 180° çevrilir (TV montajı)
+            </p>
             <label className={`upload-btn ${uploading ? "busy" : ""}`}>
               {uploading ? "Yükleniyor…" : "Dosya seç / sürükle"}
               <input

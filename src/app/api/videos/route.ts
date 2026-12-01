@@ -13,6 +13,7 @@ import {
 } from "@/lib/playlist";
 import { defaultScreenId, resolveScreenId } from "@/lib/screens";
 import type { PlaylistItem } from "@/lib/types";
+import { bakeFlip180 } from "@/lib/bake-flip";
 import { invalidateVideoBuffer } from "@/lib/video-bytes";
 
 const ALLOWED = new Set([
@@ -47,20 +48,31 @@ export async function POST(request: Request) {
   }
 
   const id = randomUUID();
-  const ext = path.extname(file.name) || ".mp4";
-  const filename = `${id}${ext}`;
+  // Always store as mp4 after bake-flip re-encode.
+  const filename = `${id}.mp4`;
+  const target = videoPath(filename);
   const buffer = Buffer.from(await file.arrayBuffer());
 
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
-  await fs.writeFile(videoPath(filename), buffer);
+  await fs.writeFile(target, buffer);
+  // Portrait TVs are physically inverted — bake 180° into every new upload.
+  await bakeFlip180(target);
+
+  let size = buffer.length;
+  try {
+    size = (await fs.stat(target)).size;
+  } catch {
+    // keep original size estimate
+  }
+  invalidateVideoBuffer(target);
 
   const playlist = await readPlaylist(screenId);
   const item: PlaylistItem = {
     id,
     filename,
     originalName: file.name,
-    mimeType,
-    size: buffer.length,
+    mimeType: "video/mp4",
+    size,
     enabled: true,
     order: playlist.items.length,
     rotation: 0,

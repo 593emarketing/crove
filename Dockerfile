@@ -17,9 +17,13 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 ENV DATA_DIR=/app/data
+# Auto 180° bake on upload for inverted portrait mounts (set BAKE_FLIP=0 to disable)
+ENV BAKE_FLIP=1
 
 RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
-RUN mkdir -p /app/data/videos && chown -R nextjs:nodejs /app/data
+RUN apk add --no-cache ffmpeg \
+  && mkdir -p /app/data/videos \
+  && chown -R nextjs:nodejs /app/data
 
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
