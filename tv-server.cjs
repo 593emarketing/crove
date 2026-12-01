@@ -27,6 +27,18 @@ function readItem(id) {
   return null;
 }
 
+/** Pipe a file to the client; release the fd on client abort and never throw. */
+function streamFile(res, filePath, options) {
+  const stream = fs.createReadStream(filePath, options);
+  const cleanup = () => stream.destroy();
+  res.on("close", cleanup);
+  stream.on("error", () => {
+    if (!res.headersSent) res.writeHead(500);
+    res.destroy();
+  });
+  stream.pipe(res);
+}
+
 function sendVideo(req, res, filePath, mime) {
   let stat;
   try {
@@ -73,12 +85,12 @@ function sendVideo(req, res, filePath, mime) {
       "Content-Range": `bytes ${start}-${safeEnd}/${total}`,
       "Content-Length": safeEnd - start + 1,
     });
-    fs.createReadStream(filePath, { start, end: safeEnd }).pipe(res);
+    streamFile(res, filePath, { start, end: safeEnd });
     return;
   }
 
   res.writeHead(200, { "Content-Length": total });
-  fs.createReadStream(filePath).pipe(res);
+  streamFile(res, filePath);
 }
 
 function proxy(req, res) {
@@ -96,10 +108,12 @@ function proxy(req, res) {
       up.pipe(res);
     },
   );
+  upstream.setTimeout(15_000, () => upstream.destroy(new Error("timeout")));
   upstream.on("error", () => {
-    if (!res.headersSent) res.writeHead(502);
+    if (!res.headersSent) res.writeHead(502, { "Cache-Control": "no-store" });
     res.end("bad gateway");
   });
+  res.on("close", () => upstream.destroy());
   req.pipe(upstream);
 }
 
@@ -135,6 +149,47 @@ const publicServer = http.createServer((req, res) => {
   proxy(req, res);
 });
 
+// A single bad request must never take both TVs down.
+process.on("uncaughtException", (err) => {
+  console.error("[tv-server] uncaughtException", err);
+});
+process.on("unhandledRejection", (err) => {
+  console.error("[tv-server] unhandledRejection", err);
+});
+
+publicServer.keepAliveTimeout = 65_000;
+publicServer.headersTimeout = 70_000;
+
+/** Restart the container if Next stops answering (hung but not exited). */
+function startWatchdog() {
+  let failures = 0;
+  setInterval(() => {
+    const probe = http.get(
+      {
+        hostname: "127.0.0.1",
+        port: INTERNAL_PORT,
+        path: "/api/kiosk",
+        timeout: 5000,
+      },
+      (r) => {
+        r.resume();
+        failures = r.statusCode && r.statusCode < 500 ? 0 : failures + 1;
+        if (failures >= 4) process.exit(1);
+      },
+    );
+    const fail = () => {
+      failures += 1;
+      probe.destroy();
+      if (failures >= 4) {
+        console.error("[tv-server] next unresponsive, exiting for restart");
+        process.exit(1);
+      }
+    };
+    probe.on("timeout", fail);
+    probe.on("error", fail);
+  }, 30_000);
+}
+
 function startNext() {
   const env = {
     ...process.env,
@@ -157,6 +212,7 @@ startNext();
 
 // Give Next a moment, then bind public port
 setTimeout(() => {
+  startWatchdog();
   publicServer.listen(PUBLIC_PORT, HOSTNAME, () => {
     console.log(
       `[tv-server] public :${PUBLIC_PORT} → next :${INTERNAL_PORT} (media direct)`,

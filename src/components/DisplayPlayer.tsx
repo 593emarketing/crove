@@ -13,8 +13,9 @@ type DisplayItem = {
 
 const PLAYLIST_MS = 15_000;
 const KIOSK_POLL_MS = 8_000;
-const HARD_RELOAD_MS = 20 * 60_000; // Smart TVs drift — full reload every 20 min
-const STUCK_RELOAD_MS = 12_000;
+const HARD_RELOAD_MS = 4 * 60 * 60_000; // memory-drift safety net, rarely needed
+const STUCK_RETRY_MS = 10_000; // soft recovery: reload the media element
+const STUCK_RELOAD_MS = 45_000; // last resort: full page reload
 
 async function playSafe(video: HTMLVideoElement) {
   video.muted = true;
@@ -28,7 +29,16 @@ async function playSafe(video: HTMLVideoElement) {
   }
 }
 
-function hardReload() {
+/** Reload only when the server answers, otherwise the TV would land on a browser error page. */
+async function hardReload() {
+  try {
+    const res = await fetch(`/api/kiosk?_p=${Date.now()}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+  } catch {
+    return; // server down — keep the current frame, retry on next trigger
+  }
   const url = new URL(window.location.href);
   url.searchParams.set("_r", String(Date.now()));
   window.location.replace(url.toString());
@@ -74,7 +84,7 @@ export default function DisplayPlayer({
         return;
       }
       if (token && token !== reloadTokenRef.current) {
-        hardReload();
+        void hardReload();
       }
     } catch {
       // ignore transient errors
@@ -95,7 +105,7 @@ export default function DisplayPlayer({
 
   // Periodic full page refresh — recovers frozen Smart TV tabs.
   useEffect(() => {
-    const id = window.setInterval(() => hardReload(), HARD_RELOAD_MS);
+    const id = window.setInterval(() => void hardReload(), HARD_RELOAD_MS);
     return () => window.clearInterval(id);
   }, []);
 
@@ -162,6 +172,7 @@ export default function DisplayPlayer({
     video.addEventListener("stalled", resume);
     video.addEventListener("waiting", resume);
 
+    let softRetried = false;
     const tick = window.setInterval(() => {
       if (video.paused) resume();
 
@@ -170,11 +181,35 @@ export default function DisplayPlayer({
       const last = lastTickRef.current;
       if (last.time < 0 || Math.abs(ct - last.time) > 0.1) {
         lastTickRef.current = { time: ct, at: now };
+        softRetried = false;
         return;
       }
-      // Playhead frozen too long → full remote-style page reload.
-      if (now - last.at >= STUCK_RELOAD_MS) {
-        hardReload();
+      // No source yet (empty playlist / still fetching) — nothing to recover.
+      if (!video.currentSrc && !video.getAttribute("src")) {
+        lastTickRef.current = { time: ct, at: now };
+        return;
+      }
+      const frozenFor = now - last.at;
+      if (frozenFor >= STUCK_RELOAD_MS) {
+        void hardReload();
+        lastTickRef.current = { time: ct, at: now }; // avoid reload spam while server is down
+      } else if (frozenFor >= STUCK_RETRY_MS && !softRetried) {
+        // Soft recovery first: re-attach the source without a page flash.
+        softRetried = true;
+        const t = ct;
+        video.load();
+        video.addEventListener(
+          "loadeddata",
+          () => {
+            try {
+              if (t > 0) video.currentTime = t;
+            } catch {
+              // ignore
+            }
+            void playSafe(video);
+          },
+          { once: true },
+        );
       }
     }, 2000);
 

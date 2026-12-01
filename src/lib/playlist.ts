@@ -12,6 +12,7 @@ import {
   invalidateMedia,
   removeCachedMedia,
 } from "./media-cache";
+import { writeFileAtomic } from "./atomic-write";
 import { SCREENS, type ScreenId } from "./screens";
 import {
   normalizeMountRotation,
@@ -19,6 +20,8 @@ import {
   type Playlist,
   type PlaylistItem,
 } from "./types";
+
+const lastGood = new Map<ScreenId, Playlist>();
 
 async function ensureDirs() {
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
@@ -50,8 +53,16 @@ export async function readPlaylist(screenId: ScreenId): Promise<Playlist> {
 
   try {
     const raw = await fs.readFile(target, "utf8");
-    return normalizePlaylist(JSON.parse(raw) as Playlist);
-  } catch {
+    const parsed = normalizePlaylist(JSON.parse(raw) as Playlist);
+    lastGood.set(screenId, structuredClone(parsed));
+    return parsed;
+  } catch (error) {
+    // Never overwrite an existing playlist because of a transient read/parse error.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      const last = lastGood.get(screenId);
+      if (last) return structuredClone(last);
+      return emptyPlaylist(); // do not persist; the file may be fine
+    }
     if (screenId === "1") {
       try {
         const legacy = await fs.readFile(LEGACY_PLAYLIST_PATH, "utf8");
@@ -74,7 +85,8 @@ export async function writePlaylist(
 ): Promise<void> {
   await ensureDirs();
   playlist.updatedAt = new Date().toISOString();
-  await fs.writeFile(playlistPath(screenId), JSON.stringify(playlist, null, 2), "utf8");
+  await writeFileAtomic(playlistPath(screenId), JSON.stringify(playlist, null, 2));
+  lastGood.set(screenId, structuredClone(playlist));
   cacheMediaItems(screenId, playlist.items);
 }
 
