@@ -6,19 +6,30 @@ import { readVideoBuffer } from "@/lib/video-bytes";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const CHUNK = 4 * 1024 * 1024; // 4MB — fewer round-trips on TV browsers
-// Avoid year-long immutable cache — stuck first-frame responses on TVs are hard to clear.
+const FULL_FILE_MAX = 25 * 1024 * 1024; // kiosk clips fit; full body avoids TV range stalls
+const CHUNK = 4 * 1024 * 1024;
 const CACHE = "public, max-age=60, must-revalidate";
 
 function headers(extra: Record<string, string> = {}) {
   return {
-    "Accept-Ranges": "bytes",
     "Cache-Control": CACHE,
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Expose-Headers":
       "Content-Range, Content-Length, Accept-Ranges",
     ...extra,
   };
+}
+
+function fullBody(buffer: Buffer, contentType: string) {
+  const body = new Uint8Array(buffer);
+  return new NextResponse(body, {
+    status: 200,
+    headers: headers({
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(body.byteLength),
+      "Content-Type": contentType,
+    }),
+  });
 }
 
 export async function HEAD(
@@ -37,10 +48,10 @@ export async function HEAD(
     return new NextResponse(null, { status: 404 });
   }
 
-  // Empty body with explicit length — some TV browsers probe HEAD first.
   return new NextResponse(null, {
     status: 200,
     headers: headers({
+      "Accept-Ranges": "bytes",
       "Content-Length": String(stat.size),
       "Content-Type": found.item.mimeType || "video/mp4",
     }),
@@ -67,9 +78,14 @@ export async function GET(
   }
 
   const size = buffer.length;
-  const range = request.headers.get("range");
   const contentType = found.item.mimeType || "video/mp4";
 
+  // Small kiosk files: always full 200. Partial/chunked ranges freeze many TVs on loop.
+  if (size <= FULL_FILE_MAX) {
+    return fullBody(buffer, contentType);
+  }
+
+  const range = request.headers.get("range");
   if (range) {
     const match = /bytes=(\d+)-(\d*)/.exec(range);
     if (!match) {
@@ -88,12 +104,11 @@ export async function GET(
       });
     }
 
-    // Uint8Array body keeps Content-Length (chunked streams break many TV players).
     const slice = new Uint8Array(buffer.subarray(start, end + 1));
-
     return new NextResponse(slice, {
       status: 206,
       headers: headers({
+        "Accept-Ranges": "bytes",
         "Content-Range": `bytes ${start}-${end}/${size}`,
         "Content-Length": String(slice.byteLength),
         "Content-Type": contentType,
@@ -101,11 +116,5 @@ export async function GET(
     });
   }
 
-  return new NextResponse(new Uint8Array(buffer), {
-    status: 200,
-    headers: headers({
-      "Content-Length": String(size),
-      "Content-Type": contentType,
-    }),
-  });
+  return fullBody(buffer, contentType);
 }
