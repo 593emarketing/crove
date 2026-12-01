@@ -7,7 +7,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CHUNK = 4 * 1024 * 1024; // 4MB — fewer round-trips on TV browsers
-const CACHE = "public, max-age=31536000, immutable";
+// Avoid year-long immutable cache — stuck first-frame responses on TVs are hard to clear.
+const CACHE = "public, max-age=60, must-revalidate";
 
 function headers(extra: Record<string, string> = {}) {
   return {

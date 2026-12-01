@@ -23,12 +23,14 @@ export async function GET(request: Request) {
   }
 
   const items = await getEnabledItems(screenId);
+  // Cache-bust query so TV browsers don't keep a stuck immutable media response.
+  const bust = encodeURIComponent(playlist.updatedAt || String(Date.now()));
   return NextResponse.json({
     screenId,
     mountRotation: normalizeMountRotation(playlist.mountRotation),
     items: items.map((item) => ({
       id: item.id,
-      url: `/api/media/${item.id}`,
+      url: `/api/media/${item.id}?v=${bust}`,
       originalName: item.originalName,
       mimeType: item.mimeType,
       rotation: normalizeRotation(item.rotation),
