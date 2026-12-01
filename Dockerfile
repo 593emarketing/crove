@@ -28,8 +28,10 @@ RUN apk add --no-cache ffmpeg \
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --chown=nextjs:nodejs tv-server.cjs ./tv-server.cjs
 
 USER nextjs
 EXPOSE 3000
 VOLUME ["/app/data"]
-CMD ["node", "server.js"]
+# tv-server serves /api/media with real Content-Length (fixes Smart TV black screens)
+CMD ["node", "tv-server.cjs"]
