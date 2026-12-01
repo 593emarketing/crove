@@ -1,21 +1,21 @@
-import { createReadStream, promises as fs } from "fs";
-import { Readable } from "stream";
+import { promises as fs } from "fs";
 import { NextResponse } from "next/server";
 import { findItemAnywhere, videoPath } from "@/lib/playlist";
+import { readVideoBuffer } from "@/lib/video-bytes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CHUNK = 4 * 1024 * 1024; // 4MB — fewer round-trips on TV browsers
-const CACHE =
-  "public, max-age=31536000, immutable";
+const CACHE = "public, max-age=31536000, immutable";
 
 function headers(extra: Record<string, string> = {}) {
   return {
     "Accept-Ranges": "bytes",
     "Cache-Control": CACHE,
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
+    "Access-Control-Expose-Headers":
+      "Content-Range, Content-Length, Accept-Ranges",
     ...extra,
   };
 }
@@ -36,7 +36,9 @@ export async function HEAD(
     return new NextResponse(null, { status: 404 });
   }
 
+  // Empty body with explicit length — some TV browsers probe HEAD first.
   return new NextResponse(null, {
+    status: 200,
     headers: headers({
       "Content-Length": String(stat.size),
       "Content-Type": found.item.mimeType || "video/mp4",
@@ -56,17 +58,16 @@ export async function GET(
   }
 
   const file = videoPath(found.item.filename);
-  let stat;
+  let buffer: Buffer;
   try {
-    stat = await fs.stat(file);
+    buffer = await readVideoBuffer(file);
   } catch {
     return NextResponse.json({ error: "Dosya yok" }, { status: 404 });
   }
 
-  const size = stat.size;
+  const size = buffer.length;
   const range = request.headers.get("range");
   const contentType = found.item.mimeType || "video/mp4";
-  const streamOpts = { highWaterMark: 1024 * 1024 };
 
   if (range) {
     const match = /bytes=(\d+)-(\d*)/.exec(range);
@@ -86,23 +87,21 @@ export async function GET(
       });
     }
 
-    const stream = createReadStream(file, { ...streamOpts, start, end });
-    const webStream = Readable.toWeb(stream) as ReadableStream;
+    // Uint8Array body keeps Content-Length (chunked streams break many TV players).
+    const slice = new Uint8Array(buffer.subarray(start, end + 1));
 
-    return new NextResponse(webStream, {
+    return new NextResponse(slice, {
       status: 206,
       headers: headers({
         "Content-Range": `bytes ${start}-${end}/${size}`,
-        "Content-Length": String(end - start + 1),
+        "Content-Length": String(slice.byteLength),
         "Content-Type": contentType,
       }),
     });
   }
 
-  const stream = createReadStream(file, streamOpts);
-  const webStream = Readable.toWeb(stream) as ReadableStream;
-
-  return new NextResponse(webStream, {
+  return new NextResponse(new Uint8Array(buffer), {
+    status: 200,
     headers: headers({
       "Content-Length": String(size),
       "Content-Type": contentType,

@@ -13,6 +13,7 @@ import {
 } from "@/lib/playlist";
 import { defaultScreenId, resolveScreenId } from "@/lib/screens";
 import type { PlaylistItem } from "@/lib/types";
+import { invalidateVideoBuffer } from "@/lib/video-bytes";
 
 const ALLOWED = new Set([
   "video/mp4",
@@ -100,8 +101,10 @@ export async function DELETE(request: Request) {
 
   const shared = await isFileUsedElsewhere(item.filename, screenId, id);
   if (!shared) {
+    const file = videoPath(item.filename);
+    invalidateVideoBuffer(file);
     try {
-      await fs.unlink(videoPath(item.filename));
+      await fs.unlink(file);
     } catch {
       // file may already be gone
     }

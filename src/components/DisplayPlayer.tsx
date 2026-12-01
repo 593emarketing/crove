@@ -33,11 +33,18 @@ async function playSafe(video: HTMLVideoElement) {
  * - one video element, native loop
  * - never clears src while playing (no black flash)
  * - auto-resume if remote/browser pauses or stalls
+ * - start from 0 first; soft phase desync only after playback proves seek works
  */
-export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: ScreenId }) {
+export default function DisplayPlayer({
+  screenId: forcedScreen,
+}: {
+  screenId?: ScreenId;
+}) {
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
   const urlRef = useRef("");
+  const phaseAppliedRef = useRef(false);
+  const lastTickRef = useRef({ time: 0, at: 0 });
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
 
@@ -78,18 +85,44 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
   // TV1 and TV2 must not show the same moment even with similar clips.
   const phaseOffsetRatio = screenId === "2" ? 0.5 : 0;
 
-  const applyPhase = useCallback(
+  const tryPhaseOnce = useCallback(
     (video: HTMLVideoElement) => {
+      if (phaseAppliedRef.current) return;
       if (!Number.isFinite(video.duration) || video.duration <= 1) return;
+
       const wall = Date.now() / 1000;
-      const target = (wall + video.duration * phaseOffsetRatio) % video.duration;
-      try {
-        if (Math.abs(video.currentTime - target) > 0.75) {
-          video.currentTime = target;
-        }
-      } catch {
-        // ignore seek errors on some TV browsers
+      const target =
+        (wall + video.duration * phaseOffsetRatio) % video.duration;
+
+      // Skip tiny seeks — avoid interrupting a healthy start-from-zero playhead.
+      if (target < 1.5 && phaseOffsetRatio === 0) {
+        phaseAppliedRef.current = true;
+        return;
       }
+
+      const before = video.currentTime;
+      try {
+        video.currentTime = target;
+      } catch {
+        phaseAppliedRef.current = true;
+        return;
+      }
+
+      // If seek did not stick (common on cheap TVs), stay on linear playback.
+      window.setTimeout(() => {
+        const moved =
+          Number.isFinite(video.currentTime) &&
+          Math.abs(video.currentTime - before) > 0.4;
+        if (!moved) {
+          try {
+            video.currentTime = 0;
+          } catch {
+            // ignore
+          }
+          void playSafe(video);
+        }
+        phaseAppliedRef.current = true;
+      }, 400);
     },
     [phaseOffsetRatio],
   );
@@ -99,7 +132,7 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     const video = videoRef.current;
     if (!video || !current) return;
 
-    video.loop = true; // always loop current clip; playlist advance only if many items
+    video.loop = true;
     video.playsInline = true;
     video.preload = "auto";
     video.disablePictureInPicture = true;
@@ -109,26 +142,27 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     video.setAttribute("x5-video-player-type", "h5");
     video.setAttribute("x5-video-player-fullscreen", "true");
 
-    const onMeta = () => {
-      applyPhase(video);
+    const onReady = () => {
       void playSafe(video);
+      // Desync after a short healthy play — never block first paint/seek wrongly.
+      window.setTimeout(() => tryPhaseOnce(video), 1200);
     };
 
     if (urlRef.current !== current.url) {
       urlRef.current = current.url;
+      phaseAppliedRef.current = false;
+      lastTickRef.current = { time: 0, at: Date.now() };
       video.src = current.url;
-      // Keep previous frame while new data loads — do not call load() unless needed
       video.load();
-      video.addEventListener("loadedmetadata", onMeta, { once: true });
+      video.addEventListener("loadeddata", onReady, { once: true });
     } else {
-      applyPhase(video);
       void playSafe(video);
     }
 
-    return () => video.removeEventListener("loadedmetadata", onMeta);
-  }, [applyPhase, current]);
+    return () => video.removeEventListener("loadeddata", onReady);
+  }, [current, tryPhaseOnce]);
 
-  // Keep playing forever: remote pause / stall / ended.
+  // Keep playing forever: remote pause / stall / ended + frozen-playhead recovery.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -138,7 +172,6 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     };
 
     const onPause = () => {
-      // Remote or browser may pause — force resume for kiosk
       window.setTimeout(resume, 50);
     };
 
@@ -156,7 +189,6 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     };
 
     const onWaiting = () => {
-      // Do not reset src; just try to continue when data arrives
       window.setTimeout(resume, 200);
     };
 
@@ -168,8 +200,32 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     video.addEventListener("error", resume);
 
     const watchdog = window.setInterval(() => {
-      if (video.paused) resume();
-    }, 3000);
+      if (video.paused) {
+        resume();
+        return;
+      }
+
+      const now = Date.now();
+      const ct = video.currentTime;
+      const last = lastTickRef.current;
+
+      if (Math.abs(ct - last.time) > 0.15) {
+        lastTickRef.current = { time: ct, at: now };
+        return;
+      }
+
+      // Playhead frozen > 4s while "playing" → hard restart from 0 (no phase).
+      if (now - last.at > 4000 && video.readyState >= 2) {
+        phaseAppliedRef.current = true; // don't re-seek into a broken range
+        try {
+          video.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        lastTickRef.current = { time: 0, at: now };
+        resume();
+      }
+    }, 1000);
 
     return () => {
       video.removeEventListener("pause", onPause);
