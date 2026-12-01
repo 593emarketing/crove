@@ -19,14 +19,13 @@ async function playSafe(video: HTMLVideoElement) {
     window.setTimeout(() => {
       video.muted = true;
       void video.play().catch(() => undefined);
-    }, 400);
+    }, 500);
   }
 }
 
 /**
- * Kiosk player: download each clip once as a Blob, then loop locally.
- * Avoids Smart-TV stalls from chunked Range responses and black flashes
- * from reloading network URLs on every recovery.
+ * Minimal kiosk player — Smart TVs need simple src + native loop.
+ * No blob re-fetch, no hard reload (those cause permanent black screens).
  */
 export default function DisplayPlayer({
   screenId: forcedScreen,
@@ -35,19 +34,10 @@ export default function DisplayPlayer({
 }) {
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const blobUrlRef = useRef<string | null>(null);
-  const activeIdRef = useRef<string | null>(null);
-  const lastTickRef = useRef({ time: -1, at: 0 });
+  const urlRef = useRef("");
+  const lastTickRef = useRef({ time: -1, at: Date.now() });
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
-  const [blobEpoch, setBlobEpoch] = useState(0);
-
-  const revokeBlob = useCallback(() => {
-    if (blobUrlRef.current) {
-      URL.revokeObjectURL(blobUrlRef.current);
-      blobUrlRef.current = null;
-    }
-  }, []);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -81,71 +71,49 @@ export default function DisplayPlayer({
     return () => window.clearInterval(timer);
   }, [loadPlaylist]);
 
-  useEffect(() => () => revokeBlob(), [revokeBlob]);
-
   const current = items[index];
+  const multi = items.length > 1;
 
-  // Fetch current clip into a local blob URL (seamless loops, no network seeks).
+  // Bind src only when URL changes — never clear to blank.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !current) return;
 
-    let cancelled = false;
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.disablePictureInPicture = true;
+    video.setAttribute("playsinline", "true");
+    video.setAttribute("webkit-playsinline", "true");
+    video.setAttribute("muted", "true");
+    // Single clip: native loop. Multi: advance on ended.
+    video.loop = !multi;
 
-    const attach = async () => {
-      if (activeIdRef.current === current.id && blobUrlRef.current) {
-        void playSafe(video);
-        return;
-      }
+    if (urlRef.current === current.url) {
+      void playSafe(video);
+      return;
+    }
 
-      try {
-        const res = await fetch(current.url, { cache: "reload" });
-        if (!res.ok) throw new Error(`media ${res.status}`);
-        const blob = await res.blob();
-        if (cancelled) return;
+    urlRef.current = current.url;
+    lastTickRef.current = { time: -1, at: Date.now() };
+    video.src = current.url;
 
-        const nextUrl = URL.createObjectURL(blob);
-        revokeBlob();
-        blobUrlRef.current = nextUrl;
-        activeIdRef.current = current.id;
-        lastTickRef.current = { time: -1, at: Date.now() };
-
-        video.loop = true;
-        video.muted = true;
-        video.playsInline = true;
-        video.preload = "auto";
-        video.disablePictureInPicture = true;
-        video.src = nextUrl;
-        video.load();
-
-        const onReady = () => {
-          if (cancelled) return;
-          void playSafe(video);
-          lastTickRef.current = { time: video.currentTime, at: Date.now() };
-        };
-        video.addEventListener("loadeddata", onReady, { once: true });
-      } catch {
-        if (cancelled) return;
-        // Retry shortly without blanking forever.
-        window.setTimeout(() => {
-          if (!cancelled) setBlobEpoch((n) => n + 1);
-        }, 1500);
-      }
+    const onReady = () => {
+      void playSafe(video);
+      lastTickRef.current = { time: video.currentTime, at: Date.now() };
     };
+    video.addEventListener("loadeddata", onReady, { once: true });
+    video.load();
 
-    void attach();
-    return () => {
-      cancelled = true;
-    };
-  }, [current, blobEpoch, revokeBlob]);
+    return () => video.removeEventListener("loadeddata", onReady);
+  }, [current, multi]);
 
-  // Advance playlist when multiple items; keep single-item on native loop.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
     const onEnded = () => {
-      if (items.length <= 1) {
+      if (!multi) {
         try {
           video.currentTime = 0;
         } catch {
@@ -155,15 +123,20 @@ export default function DisplayPlayer({
         return;
       }
       setIndex((i) => (i + 1) % items.length);
-      activeIdRef.current = null; // force next blob fetch
     };
 
     const onPause = () => {
-      window.setTimeout(() => void playSafe(video), 80);
+      window.setTimeout(() => void playSafe(video), 100);
+    };
+
+    const onWaiting = () => {
+      window.setTimeout(() => void playSafe(video), 300);
     };
 
     video.addEventListener("ended", onEnded);
     video.addEventListener("pause", onPause);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("stalled", onWaiting);
 
     const watchdog = window.setInterval(() => {
       if (!video.src) return;
@@ -182,26 +155,26 @@ export default function DisplayPlayer({
         return;
       }
 
-      // Local blob frozen > 3s → soft seek to start. Re-fetch only if seek throws
-      // (re-fetch blanks the screen — avoid it on normal loop edges).
-      if (now - last.at >= 3000) {
+      // Frozen playhead — soft restart only, never wipe src.
+      if (now - last.at >= 4000) {
         try {
-          video.currentTime = 0.05;
-          void playSafe(video);
-          lastTickRef.current = { time: 0.05, at: now };
+          video.currentTime = 0;
         } catch {
-          activeIdRef.current = null;
-          setBlobEpoch((n) => n + 1);
+          // ignore
         }
+        void playSafe(video);
+        lastTickRef.current = { time: 0, at: now };
       }
     }, 1000);
 
     return () => {
       video.removeEventListener("ended", onEnded);
       video.removeEventListener("pause", onPause);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("stalled", onWaiting);
       window.clearInterval(watchdog);
     };
-  }, [current, items.length]);
+  }, [current, items.length, multi]);
 
   useEffect(() => {
     const block = (event: KeyboardEvent) => {
@@ -211,8 +184,6 @@ export default function DisplayPlayer({
         "MediaStop",
         " ",
         "Spacebar",
-        "k",
-        "K",
         "ArrowLeft",
         "ArrowRight",
         "ArrowUp",
