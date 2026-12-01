@@ -50,8 +50,25 @@ export default function DisplayPlayer({
 
   useEffect(() => {
     void loadPlaylist();
-    const id = window.setInterval(() => void loadPlaylist(), 60_000);
+    const id = window.setInterval(() => void loadPlaylist(), 15_000);
     return () => window.clearInterval(id);
+  }, [loadPlaylist]);
+
+  // TV browsers often pause when the panel sleeps — resume on any wake signal.
+  useEffect(() => {
+    const kick = () => {
+      void loadPlaylist();
+      const video = videoRef.current;
+      if (video) void playSafe(video);
+    };
+    window.addEventListener("focus", kick);
+    document.addEventListener("visibilitychange", kick);
+    window.addEventListener("pageshow", kick);
+    return () => {
+      window.removeEventListener("focus", kick);
+      document.removeEventListener("visibilitychange", kick);
+      window.removeEventListener("pageshow", kick);
+    };
   }, [loadPlaylist]);
 
   useEffect(() => {
