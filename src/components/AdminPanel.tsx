@@ -34,6 +34,7 @@ export default function AdminPanel() {
   const [message, setMessage] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [host, setHost] = useState("SUNUCU_IP");
+  const [duplicateNames, setDuplicateNames] = useState<string[]>([]);
 
   const active = SCREENS.find((screen) => screen.id === screenId) || SCREENS[0];
   const items = useMemo(
@@ -71,6 +72,26 @@ export default function AdminPanel() {
       if (current && data.items.some((item) => item.id === current)) return current;
       return data.items[0]?.id ?? null;
     });
+
+    // Warn if the other TV already plays a file with the same name.
+    const otherId = screenId === "1" ? "2" : "1";
+    try {
+      const otherRes = await fetch(`/api/playlist?all=1&screen=${otherId}`, {
+        cache: "no-store",
+      });
+      if (otherRes.ok) {
+        const other = (await otherRes.json()) as Playlist;
+        const otherNames = new Set(
+          (other.items || []).map((item) => item.originalName.trim().toLowerCase()),
+        );
+        const dupes = (data.items || [])
+          .map((item) => item.originalName)
+          .filter((name) => otherNames.has(name.trim().toLowerCase()));
+        setDuplicateNames([...new Set(dupes)]);
+      }
+    } catch {
+      setDuplicateNames([]);
+    }
   }, [screenId]);
 
   useEffect(() => {
@@ -223,6 +244,17 @@ export default function AdminPanel() {
           </button>
         ))}
       </div>
+
+      {duplicateNames.length > 0 && (
+        <section className="admin-card" style={{ borderColor: "var(--danger)" }}>
+          <h2>Aynı içerik uyarısı</h2>
+          <p className="admin-muted">
+            Bu dosya(lar) diğer TV’de de var. İki ekranda aynı anda aynı görüntü
+            olmaması için farklı menü videosu kullanın:
+          </p>
+          <p className="admin-message">{duplicateNames.join(", ")}</p>
+        </section>
+      )}
 
       <section className="admin-card mount-card">
         <h2>TV montaj yönü</h2>

@@ -75,6 +75,24 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
 
   const current = items[index];
   const single = items.length <= 1;
+  // TV1 and TV2 must not show the same moment even with similar clips.
+  const phaseOffsetRatio = screenId === "2" ? 0.5 : 0;
+
+  const applyPhase = useCallback(
+    (video: HTMLVideoElement) => {
+      if (!Number.isFinite(video.duration) || video.duration <= 1) return;
+      const wall = Date.now() / 1000;
+      const target = (wall + video.duration * phaseOffsetRatio) % video.duration;
+      try {
+        if (Math.abs(video.currentTime - target) > 0.75) {
+          video.currentTime = target;
+        }
+      } catch {
+        // ignore seek errors on some TV browsers
+      }
+    },
+    [phaseOffsetRatio],
+  );
 
   // Bind source only when URL changes.
   useEffect(() => {
@@ -91,15 +109,24 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
     video.setAttribute("x5-video-player-type", "h5");
     video.setAttribute("x5-video-player-fullscreen", "true");
 
+    const onMeta = () => {
+      applyPhase(video);
+      void playSafe(video);
+    };
+
     if (urlRef.current !== current.url) {
       urlRef.current = current.url;
       video.src = current.url;
       // Keep previous frame while new data loads — do not call load() unless needed
       video.load();
+      video.addEventListener("loadedmetadata", onMeta, { once: true });
+    } else {
+      applyPhase(video);
+      void playSafe(video);
     }
 
-    void playSafe(video);
-  }, [current]);
+    return () => video.removeEventListener("loadedmetadata", onMeta);
+  }, [applyPhase, current]);
 
   // Keep playing forever: remote pause / stall / ended.
   useEffect(() => {
