@@ -4,6 +4,7 @@ import path from "path";
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { VIDEOS_DIR } from "@/lib/paths";
+import { cacheMediaItem, removeCachedMedia } from "@/lib/media-cache";
 import {
   isFileUsedElsewhere,
   readPlaylist,
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
 
   playlist.items.push(item);
   await writePlaylist(screenId, playlist);
+  cacheMediaItem(screenId, item);
 
   return NextResponse.json({ ...item, screenId }, { status: 201 });
 }
@@ -94,6 +96,7 @@ export async function DELETE(request: Request) {
     .map((entry, index) => ({ ...entry, order: index }));
 
   await writePlaylist(screenId, playlist);
+  removeCachedMedia(id);
 
   const shared = await isFileUsedElsewhere(item.filename, screenId, id);
   if (!shared) {

@@ -6,6 +6,12 @@ import {
   VIDEOS_DIR,
   playlistPath,
 } from "./paths";
+import {
+  cacheMediaItems,
+  getCachedMedia,
+  invalidateMedia,
+  removeCachedMedia,
+} from "./media-cache";
 import { SCREENS, type ScreenId } from "./screens";
 import {
   normalizeMountRotation,
@@ -69,10 +75,12 @@ export async function writePlaylist(
   await ensureDirs();
   playlist.updatedAt = new Date().toISOString();
   await fs.writeFile(playlistPath(screenId), JSON.stringify(playlist, null, 2), "utf8");
+  cacheMediaItems(screenId, playlist.items);
 }
 
 export async function getEnabledItems(screenId: ScreenId): Promise<PlaylistItem[]> {
   const playlist = await readPlaylist(screenId);
+  cacheMediaItems(screenId, playlist.items);
   return playlist.items
     .filter((item) => item.enabled)
     .sort((a, b) => a.order - b.order);
@@ -81,13 +89,19 @@ export async function getEnabledItems(screenId: ScreenId): Promise<PlaylistItem[
 export async function findItemAnywhere(
   id: string,
 ): Promise<{ screenId: ScreenId; item: PlaylistItem } | null> {
+  const cached = getCachedMedia(id);
+  if (cached) return cached;
+
   for (const screen of SCREENS) {
     const playlist = await readPlaylist(screen.id);
+    cacheMediaItems(screen.id, playlist.items);
     const item = playlist.items.find((entry) => entry.id === id);
     if (item) return { screenId: screen.id, item };
   }
   return null;
 }
+
+export { invalidateMedia, removeCachedMedia };
 
 export async function isFileUsedElsewhere(
   filename: string,

@@ -11,7 +11,7 @@ type DisplayItem = {
   mimeType: string;
 };
 
-async function playVideo(video: HTMLVideoElement) {
+async function playSafe(video: HTMLVideoElement) {
   try {
     video.muted = false;
     await video.play();
@@ -20,18 +20,24 @@ async function playVideo(video: HTMLVideoElement) {
       video.muted = true;
       await video.play();
     } catch {
+      // TV browsers sometimes need a delayed retry
       window.setTimeout(() => {
         void video.play().catch(() => undefined);
-      }, 800);
+      }, 500);
     }
   }
 }
 
-/** Stable kiosk player — plays uploaded files as-is (flip is baked into the file). */
+/**
+ * Stable TV kiosk player (remote-friendly):
+ * - one video element, native loop
+ * - never clears src while playing (no black flash)
+ * - auto-resume if remote/browser pauses or stalls
+ */
 export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: ScreenId }) {
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const currentUrlRef = useRef("");
+  const urlRef = useRef("");
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
 
@@ -43,73 +49,152 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
       if (!res.ok) return;
       const data = (await res.json()) as { items: DisplayItem[] };
       const nextItems = data.items || [];
+
       setItems((prev) => {
         const same =
           prev.length === nextItems.length &&
-          prev.every((item, i) => item.id === nextItems[i]?.id && item.url === nextItems[i]?.url);
+          prev.every(
+            (item, i) =>
+              item.id === nextItems[i]?.id && item.url === nextItems[i]?.url,
+          );
         return same ? prev : nextItems;
       });
       setIndex((current) =>
         nextItems.length ? Math.min(current, nextItems.length - 1) : 0,
       );
     } catch {
-      // keep last playlist
+      // keep last known playlist — never blank the screen
     }
   }, [screenId]);
 
   useEffect(() => {
     void loadPlaylist();
-    const timer = window.setInterval(() => void loadPlaylist(), 30_000);
+    const timer = window.setInterval(() => void loadPlaylist(), 60_000);
     return () => window.clearInterval(timer);
   }, [loadPlaylist]);
 
   const current = items[index];
   const single = items.length <= 1;
 
+  // Bind source only when URL changes.
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !current) return;
 
-    video.loop = single;
+    video.loop = true; // always loop current clip; playlist advance only if many items
+    video.playsInline = true;
+    video.preload = "auto";
+    video.disablePictureInPicture = true;
     video.setAttribute("playsinline", "true");
     video.setAttribute("webkit-playsinline", "true");
+    video.setAttribute("x5-playsinline", "true");
+    video.setAttribute("x5-video-player-type", "h5");
+    video.setAttribute("x5-video-player-fullscreen", "true");
 
-    if (currentUrlRef.current !== current.url) {
-      currentUrlRef.current = current.url;
+    if (urlRef.current !== current.url) {
+      urlRef.current = current.url;
       video.src = current.url;
+      // Keep previous frame while new data loads — do not call load() unless needed
       video.load();
     }
 
-    void playVideo(video);
-  }, [current, single]);
+    void playSafe(video);
+  }, [current]);
 
-  const goNext = () => {
+  // Keep playing forever: remote pause / stall / ended.
+  useEffect(() => {
     const video = videoRef.current;
-    if (!items.length) return;
-    if (single) {
-      if (video) {
+    if (!video) return;
+
+    const resume = () => {
+      void playSafe(video);
+    };
+
+    const onPause = () => {
+      // Remote or browser may pause — force resume for kiosk
+      window.setTimeout(resume, 50);
+    };
+
+    const onEnded = () => {
+      if (single || items.length <= 1) {
         try {
           video.currentTime = 0;
         } catch {
           // ignore
         }
-        void playVideo(video);
+        resume();
+        return;
       }
-      return;
-    }
-    setIndex((currentIndex) => (currentIndex + 1) % items.length);
-  };
+      setIndex((i) => (i + 1) % items.length);
+    };
+
+    const onWaiting = () => {
+      // Do not reset src; just try to continue when data arrives
+      window.setTimeout(resume, 200);
+    };
+
+    video.addEventListener("pause", onPause);
+    video.addEventListener("ended", onEnded);
+    video.addEventListener("waiting", onWaiting);
+    video.addEventListener("stalled", onWaiting);
+    video.addEventListener("suspend", resume);
+    video.addEventListener("error", resume);
+
+    const watchdog = window.setInterval(() => {
+      if (video.paused) resume();
+    }, 3000);
+
+    return () => {
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("ended", onEnded);
+      video.removeEventListener("waiting", onWaiting);
+      video.removeEventListener("stalled", onWaiting);
+      video.removeEventListener("suspend", resume);
+      video.removeEventListener("error", resume);
+      window.clearInterval(watchdog);
+    };
+  }, [current, items.length, single]);
+
+  // Block remote keys that pause / seek / open menus when possible
+  useEffect(() => {
+    const block = (event: KeyboardEvent) => {
+      const keys = [
+        "MediaPlayPause",
+        "MediaPause",
+        "MediaStop",
+        " ",
+        "Spacebar",
+        "k",
+        "K",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Escape",
+        "Backspace",
+      ];
+      if (keys.includes(event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const video = videoRef.current;
+        if (video) void playSafe(video);
+      }
+    };
+    window.addEventListener("keydown", block, true);
+    return () => window.removeEventListener("keydown", block, true);
+  }, []);
 
   return (
     <main
-      className="display-root"
       style={{
         position: "fixed",
         inset: 0,
-        overflow: "hidden",
+        margin: 0,
         background: "#000",
+        overflow: "hidden",
       }}
     >
+      {current && <link rel="preload" as="video" href={current.url} />}
       <video
         ref={videoRef}
         style={{
@@ -123,14 +208,10 @@ export default function DisplayPlayer({ screenId: forcedScreen }: { screenId?: S
         playsInline
         autoPlay
         muted
+        loop
         preload="auto"
         controls={false}
         disablePictureInPicture
-        onEnded={goNext}
-        onEmptied={() => {
-          const video = videoRef.current;
-          if (video && currentUrlRef.current) void playVideo(video);
-        }}
       />
     </main>
   );

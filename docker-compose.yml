@@ -19,6 +19,8 @@ services:
       DATA_DIR: /app/data
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
+      NODE_OPTIONS: "--max-old-space-size=512"
+      UV_THREADPOOL_SIZE: "8"
     volumes:
       - crove-data:/app/data
 
