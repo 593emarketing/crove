@@ -15,6 +15,7 @@ export async function bakeFlip180(filePath: string): Promise<void> {
   const tmp = path.join(dir, `.flip-${process.pid}-${base}`);
 
   try {
+    // Dense keyframes + Main@L4.0 keeps Smart TV loop/seek reliable.
     await run(ffmpeg, [
       "-y",
       "-i",
@@ -23,6 +24,18 @@ export async function bakeFlip180(filePath: string): Promise<void> {
       "hflip,vflip",
       "-c:v",
       "libx264",
+      "-profile:v",
+      "main",
+      "-level",
+      "4.0",
+      "-pix_fmt",
+      "yuv420p",
+      "-g",
+      "30",
+      "-keyint_min",
+      "30",
+      "-sc_threshold",
+      "0",
       "-preset",
       "veryfast",
       "-crf",

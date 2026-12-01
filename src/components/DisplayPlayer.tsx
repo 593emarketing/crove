@@ -12,7 +12,6 @@ type DisplayItem = {
 };
 
 async function playSafe(video: HTMLVideoElement) {
-  // Keep muted — unmuted autoplay is the #1 pause source on Smart TVs.
   video.muted = true;
   try {
     await video.play();
@@ -24,16 +23,10 @@ async function playSafe(video: HTMLVideoElement) {
   }
 }
 
-function withReloadToken(url: string, token: number) {
-  const join = url.includes("?") ? "&" : "?";
-  return `${url}${join}r=${token}`;
-}
-
 /**
- * Kiosk player tuned for cheap TV browsers:
- * - manual loop (native loop often freezes on last frame)
- * - no mid-playback seeking / phase desync
- * - frozen playhead → soft restart, then hard src reload
+ * Kiosk player: download each clip once as a Blob, then loop locally.
+ * Avoids Smart-TV stalls from chunked Range responses and black flashes
+ * from reloading network URLs on every recovery.
  */
 export default function DisplayPlayer({
   screenId: forcedScreen,
@@ -42,14 +35,19 @@ export default function DisplayPlayer({
 }) {
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const urlRef = useRef("");
-  const reloadTokenRef = useRef(0);
-  const restartingRef = useRef(false);
+  const blobUrlRef = useRef<string | null>(null);
+  const activeIdRef = useRef<string | null>(null);
   const lastTickRef = useRef({ time: -1, at: 0 });
-  const softRecoveriesRef = useRef(0);
   const [items, setItems] = useState<DisplayItem[]>([]);
   const [index, setIndex] = useState(0);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [blobEpoch, setBlobEpoch] = useState(0);
+
+  const revokeBlob = useCallback(() => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  }, []);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -73,7 +71,7 @@ export default function DisplayPlayer({
         nextItems.length ? Math.min(current, nextItems.length - 1) : 0,
       );
     } catch {
-      // keep last known playlist — never blank the screen
+      // keep last known playlist
     }
   }, [screenId]);
 
@@ -83,151 +81,95 @@ export default function DisplayPlayer({
     return () => window.clearInterval(timer);
   }, [loadPlaylist]);
 
+  useEffect(() => () => revokeBlob(), [revokeBlob]);
+
   const current = items[index];
-  const single = items.length <= 1;
 
-  const hardReload = useCallback(() => {
-    reloadTokenRef.current += 1;
-    softRecoveriesRef.current = 0;
-    lastTickRef.current = { time: -1, at: Date.now() };
-    setReloadToken(reloadTokenRef.current);
-  }, []);
-
-  const restartClip = useCallback(
-    async (video: HTMLVideoElement, reason: string) => {
-      if (restartingRef.current) return;
-      restartingRef.current = true;
-      try {
-        // Prefer seamless loop; if seek fails TV stays stuck — hard reload.
-        if (Number.isFinite(video.duration) && video.duration > 0) {
-          try {
-            video.currentTime = 0.001;
-          } catch {
-            hardReload();
-            return;
-          }
-        }
-        await playSafe(video);
-        lastTickRef.current = { time: video.currentTime, at: Date.now() };
-
-        window.setTimeout(() => {
-          const duration = video.duration;
-          const stuckNearEnd =
-            Number.isFinite(duration) &&
-            duration > 1 &&
-            video.currentTime > duration - 1;
-          const stillFrozen =
-            reason === "freeze" &&
-            Math.abs(video.currentTime - lastTickRef.current.time) < 0.1;
-
-          if (stuckNearEnd || stillFrozen) {
-            hardReload();
-            return;
-          }
-
-          if (reason === "freeze") {
-            softRecoveriesRef.current += 1;
-            if (softRecoveriesRef.current >= 2) hardReload();
-          } else {
-            softRecoveriesRef.current = 0;
-          }
-        }, 500);
-      } finally {
-        window.setTimeout(() => {
-          restartingRef.current = false;
-        }, 300);
-      }
-    },
-    [hardReload],
-  );
-
-  // Bind / rebind source.
+  // Fetch current clip into a local blob URL (seamless loops, no network seeks).
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !current) return;
 
-    // Manual loop only — native loop freezes on many Tizen/WebOS builds.
-    video.loop = false;
-    video.playsInline = true;
-    video.muted = true;
-    video.preload = "auto";
-    video.disablePictureInPicture = true;
-    video.setAttribute("playsinline", "true");
-    video.setAttribute("webkit-playsinline", "true");
-    video.setAttribute("muted", "true");
+    let cancelled = false;
 
-    const src = withReloadToken(current.url, reloadToken);
-    const onReady = () => {
-      void playSafe(video);
-      lastTickRef.current = { time: video.currentTime, at: Date.now() };
+    const attach = async () => {
+      if (activeIdRef.current === current.id && blobUrlRef.current) {
+        void playSafe(video);
+        return;
+      }
+
+      try {
+        const res = await fetch(current.url, { cache: "reload" });
+        if (!res.ok) throw new Error(`media ${res.status}`);
+        const blob = await res.blob();
+        if (cancelled) return;
+
+        const nextUrl = URL.createObjectURL(blob);
+        revokeBlob();
+        blobUrlRef.current = nextUrl;
+        activeIdRef.current = current.id;
+        lastTickRef.current = { time: -1, at: Date.now() };
+
+        video.loop = true;
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = "auto";
+        video.disablePictureInPicture = true;
+        video.src = nextUrl;
+        video.load();
+
+        const onReady = () => {
+          if (cancelled) return;
+          void playSafe(video);
+          lastTickRef.current = { time: video.currentTime, at: Date.now() };
+        };
+        video.addEventListener("loadeddata", onReady, { once: true });
+      } catch {
+        if (cancelled) return;
+        // Retry shortly without blanking forever.
+        window.setTimeout(() => {
+          if (!cancelled) setBlobEpoch((n) => n + 1);
+        }, 1500);
+      }
     };
 
-    if (urlRef.current !== src) {
-      urlRef.current = src;
-      restartingRef.current = false;
-      softRecoveriesRef.current = 0;
-      lastTickRef.current = { time: -1, at: Date.now() };
-      video.src = src;
-      video.load();
-      video.addEventListener("loadeddata", onReady, { once: true });
-    } else {
-      void playSafe(video);
-    }
+    void attach();
+    return () => {
+      cancelled = true;
+    };
+  }, [current, blobEpoch, revokeBlob]);
 
-    return () => video.removeEventListener("loadeddata", onReady);
-  }, [current, reloadToken]);
-
-  // Loop + stall recovery.
+  // Advance playlist when multiple items; keep single-item on native loop.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
-    const resume = () => {
-      void playSafe(video);
-    };
-
-    const onPause = () => {
-      if (restartingRef.current) return;
-      window.setTimeout(resume, 80);
-    };
-
     const onEnded = () => {
-      if (single || items.length <= 1) {
-        void restartClip(video, "ended");
+      if (items.length <= 1) {
+        try {
+          video.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        void playSafe(video);
         return;
       }
       setIndex((i) => (i + 1) % items.length);
+      activeIdRef.current = null; // force next blob fetch
     };
 
-    // Pre-emptive loop: some TVs never fire `ended` and freeze on last frame.
-    const onTimeUpdate = () => {
-      const duration = video.duration;
-      if (!Number.isFinite(duration) || duration < 1) return;
-      if (duration - video.currentTime <= 0.35) {
-        void restartClip(video, "near-end");
-      }
+    const onPause = () => {
+      window.setTimeout(() => void playSafe(video), 80);
     };
 
-    const onWaiting = () => {
-      window.setTimeout(resume, 200);
-    };
-
-    const onError = () => {
-      hardReload();
-    };
-
-    video.addEventListener("pause", onPause);
     video.addEventListener("ended", onEnded);
-    video.addEventListener("timeupdate", onTimeUpdate);
-    video.addEventListener("waiting", onWaiting);
-    video.addEventListener("stalled", onWaiting);
-    video.addEventListener("error", onError);
+    video.addEventListener("pause", onPause);
 
     const watchdog = window.setInterval(() => {
-      if (restartingRef.current) return;
+      if (!video.src) return;
 
       if (video.paused) {
-        resume();
+        void playSafe(video);
         return;
       }
 
@@ -235,36 +177,48 @@ export default function DisplayPlayer({
       const ct = video.currentTime;
       const last = lastTickRef.current;
 
-      if (last.time < 0 || Math.abs(ct - last.time) > 0.12) {
+      if (last.time < 0 || Math.abs(ct - last.time) > 0.1) {
         lastTickRef.current = { time: ct, at: now };
         return;
       }
 
-      // Playhead frozen while "playing".
-      if (now - last.at >= 2500) {
-        void restartClip(video, "freeze");
-      }
-    }, 800);
+      // Local blob still frozen > 3s → soft seek; if that fails, re-fetch blob.
+      if (now - last.at >= 3000) {
+        try {
+          video.currentTime = 0;
+        } catch {
+          activeIdRef.current = null;
+          setBlobEpoch((n) => n + 1);
+          return;
+        }
+        void playSafe(video);
+        lastTickRef.current = { time: 0, at: now };
 
-    // Periodic health nudge every 30s — cheap TVs drift into silent pause.
-    const keepalive = window.setInterval(() => {
-      if (!video.paused) return;
-      resume();
-    }, 30_000);
+        window.setTimeout(() => {
+          if (Math.abs(video.currentTime) < 0.05 && video.paused) {
+            activeIdRef.current = null;
+            setBlobEpoch((n) => n + 1);
+          } else if (
+            Number.isFinite(video.duration) &&
+            video.duration > 1 &&
+            video.currentTime > video.duration - 0.5
+          ) {
+            activeIdRef.current = null;
+            setBlobEpoch((n) => n + 1);
+          } else {
+            lastTickRef.current = { time: video.currentTime, at: Date.now() };
+          }
+        }, 600);
+      }
+    }, 1000);
 
     return () => {
-      video.removeEventListener("pause", onPause);
       video.removeEventListener("ended", onEnded);
-      video.removeEventListener("timeupdate", onTimeUpdate);
-      video.removeEventListener("waiting", onWaiting);
-      video.removeEventListener("stalled", onWaiting);
-      video.removeEventListener("error", onError);
+      video.removeEventListener("pause", onPause);
       window.clearInterval(watchdog);
-      window.clearInterval(keepalive);
     };
-  }, [current, hardReload, items.length, restartClip, single]);
+  }, [current, items.length]);
 
-  // Block remote keys that pause / seek / open menus.
   useEffect(() => {
     const block = (event: KeyboardEvent) => {
       const keys = [
@@ -303,13 +257,6 @@ export default function DisplayPlayer({
         overflow: "hidden",
       }}
     >
-      {current && (
-        <link
-          rel="preload"
-          as="video"
-          href={withReloadToken(current.url, reloadToken)}
-        />
-      )}
       <video
         ref={videoRef}
         style={{
@@ -323,6 +270,7 @@ export default function DisplayPlayer({
         playsInline
         autoPlay
         muted
+        loop
         preload="auto"
         controls={false}
         disablePictureInPicture

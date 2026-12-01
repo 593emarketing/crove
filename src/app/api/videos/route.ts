@@ -56,7 +56,12 @@ export async function POST(request: Request) {
   await fs.mkdir(VIDEOS_DIR, { recursive: true });
   await fs.writeFile(target, buffer);
   // Portrait TVs are physically inverted — bake 180° into every new upload.
-  await bakeFlip180(target);
+  // Pass skipBake=1 only for already-flipped repair uploads.
+  const skipBake =
+    form.get("skipBake") === "1" || form.get("skipBake") === "true";
+  if (!skipBake) {
+    await bakeFlip180(target);
+  }
 
   let size = buffer.length;
   try {
