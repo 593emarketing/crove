@@ -11,6 +11,11 @@ type DisplayItem = {
   mimeType: string;
 };
 
+const PLAYLIST_MS = 15_000;
+const KIOSK_POLL_MS = 8_000;
+const HARD_RELOAD_MS = 20 * 60_000; // Smart TVs drift — full reload every 20 min
+const STUCK_RELOAD_MS = 12_000;
+
 async function playSafe(video: HTMLVideoElement) {
   video.muted = true;
   video.setAttribute("muted", "true");
@@ -23,7 +28,13 @@ async function playSafe(video: HTMLVideoElement) {
   }
 }
 
-/** Dead-simple kiosk player for Smart TVs. */
+function hardReload() {
+  const url = new URL(window.location.href);
+  url.searchParams.set("_r", String(Date.now()));
+  window.location.replace(url.toString());
+}
+
+/** Dead-simple kiosk player for Smart TVs + remote auto-reload. */
 export default function DisplayPlayer({
   screenId: forcedScreen,
 }: {
@@ -32,6 +43,8 @@ export default function DisplayPlayer({
   const screenId = useScreenId(forcedScreen);
   const videoRef = useRef<HTMLVideoElement>(null);
   const boundRef = useRef("");
+  const reloadTokenRef = useRef<string | null>(null);
+  const lastTickRef = useRef({ time: -1, at: Date.now() });
   const [url, setUrl] = useState("");
 
   const loadPlaylist = useCallback(async () => {
@@ -48,16 +61,49 @@ export default function DisplayPlayer({
     }
   }, [screenId]);
 
+  const pollKiosk = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/kiosk?screen=${screenId}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { reloadToken?: string };
+      const token = data.reloadToken || "";
+      if (reloadTokenRef.current === null) {
+        reloadTokenRef.current = token;
+        return;
+      }
+      if (token && token !== reloadTokenRef.current) {
+        hardReload();
+      }
+    } catch {
+      // ignore transient errors
+    }
+  }, [screenId]);
+
   useEffect(() => {
     void loadPlaylist();
-    const id = window.setInterval(() => void loadPlaylist(), 15_000);
+    const id = window.setInterval(() => void loadPlaylist(), PLAYLIST_MS);
     return () => window.clearInterval(id);
   }, [loadPlaylist]);
+
+  useEffect(() => {
+    void pollKiosk();
+    const id = window.setInterval(() => void pollKiosk(), KIOSK_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [pollKiosk]);
+
+  // Periodic full page refresh — recovers frozen Smart TV tabs.
+  useEffect(() => {
+    const id = window.setInterval(() => hardReload(), HARD_RELOAD_MS);
+    return () => window.clearInterval(id);
+  }, []);
 
   // TV browsers often pause when the panel sleeps — resume on any wake signal.
   useEffect(() => {
     const kick = () => {
       void loadPlaylist();
+      void pollKiosk();
       const video = videoRef.current;
       if (video) void playSafe(video);
     };
@@ -69,7 +115,7 @@ export default function DisplayPlayer({
       document.removeEventListener("visibilitychange", kick);
       window.removeEventListener("pageshow", kick);
     };
-  }, [loadPlaylist]);
+  }, [loadPlaylist, pollKiosk]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -79,13 +125,17 @@ export default function DisplayPlayer({
       return;
     }
     boundRef.current = url;
+    lastTickRef.current = { time: -1, at: Date.now() };
     video.muted = true;
     video.loop = true;
     video.playsInline = true;
     video.preload = "auto";
     video.src = url;
     video.load();
-    const kick = () => void playSafe(video);
+    const kick = () => {
+      void playSafe(video);
+      lastTickRef.current = { time: video.currentTime, at: Date.now() };
+    };
     video.addEventListener("loadeddata", kick, { once: true });
     video.addEventListener("canplay", kick, { once: true });
     void playSafe(video);
@@ -111,9 +161,23 @@ export default function DisplayPlayer({
     video.addEventListener("ended", onEnded);
     video.addEventListener("stalled", resume);
     video.addEventListener("waiting", resume);
+
     const tick = window.setInterval(() => {
       if (video.paused) resume();
+
+      const now = Date.now();
+      const ct = video.currentTime;
+      const last = lastTickRef.current;
+      if (last.time < 0 || Math.abs(ct - last.time) > 0.1) {
+        lastTickRef.current = { time: ct, at: now };
+        return;
+      }
+      // Playhead frozen too long → full remote-style page reload.
+      if (now - last.at >= STUCK_RELOAD_MS) {
+        hardReload();
+      }
     }, 2000);
+
     return () => {
       video.removeEventListener("pause", resume);
       video.removeEventListener("ended", onEnded);

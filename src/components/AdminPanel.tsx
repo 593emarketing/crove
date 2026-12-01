@@ -191,6 +191,23 @@ export default function AdminPanel() {
     if (res.ok) await loadPlaylist();
   };
 
+  const remoteReload = async (target: ScreenId | "all") => {
+    const res = await fetch("/api/kiosk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ screen: target }),
+    });
+    if (!res.ok) {
+      setMessage("Uzaktan yenileme başarısız");
+      return;
+    }
+    setMessage(
+      target === "all"
+        ? "TV1 + TV2 yenileme sinyali gönderildi (~8 sn)"
+        : `TV${target} yenileme sinyali gönderildi (~8 sn)`,
+    );
+  };
+
   if (authed === null) {
     return <p className="admin-muted admin-loading">Kontrol ediliyor…</p>;
   }
@@ -222,9 +239,17 @@ export default function AdminPanel() {
             {active.label} · port {active.port} — dikey monte TV için ekranı 90°/270° çevirin
           </p>
         </div>
-        <button type="button" className="ghost" onClick={() => void logout()}>
-          Çıkış
-        </button>
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <button type="button" onClick={() => void remoteReload(screenId)}>
+            Bu TV’yi yenile
+          </button>
+          <button type="button" className="ghost" onClick={() => void remoteReload("all")}>
+            Tüm TV’leri yenile
+          </button>
+          <button type="button" className="ghost" onClick={() => void logout()}>
+            Çıkış
+          </button>
+        </div>
       </header>
 
       <div className="screen-tabs">
