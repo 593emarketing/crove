@@ -182,33 +182,17 @@ export default function DisplayPlayer({
         return;
       }
 
-      // Local blob still frozen > 3s → soft seek; if that fails, re-fetch blob.
+      // Local blob frozen > 3s → soft seek to start. Re-fetch only if seek throws
+      // (re-fetch blanks the screen — avoid it on normal loop edges).
       if (now - last.at >= 3000) {
         try {
-          video.currentTime = 0;
+          video.currentTime = 0.05;
+          void playSafe(video);
+          lastTickRef.current = { time: 0.05, at: now };
         } catch {
           activeIdRef.current = null;
           setBlobEpoch((n) => n + 1);
-          return;
         }
-        void playSafe(video);
-        lastTickRef.current = { time: 0, at: now };
-
-        window.setTimeout(() => {
-          if (Math.abs(video.currentTime) < 0.05 && video.paused) {
-            activeIdRef.current = null;
-            setBlobEpoch((n) => n + 1);
-          } else if (
-            Number.isFinite(video.duration) &&
-            video.duration > 1 &&
-            video.currentTime > video.duration - 0.5
-          ) {
-            activeIdRef.current = null;
-            setBlobEpoch((n) => n + 1);
-          } else {
-            lastTickRef.current = { time: video.currentTime, at: Date.now() };
-          }
-        }, 600);
       }
     }, 1000);
 
