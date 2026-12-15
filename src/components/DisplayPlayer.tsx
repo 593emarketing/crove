@@ -13,9 +13,8 @@ type DisplayItem = {
 
 const PLAYLIST_MS = 15_000;
 const KIOSK_POLL_MS = 8_000;
-const HARD_RELOAD_MS = 4 * 60 * 60_000; // memory-drift safety net, rarely needed
-const STUCK_RETRY_MS = 10_000; // soft recovery: reload the media element
-const STUCK_RELOAD_MS = 45_000; // last resort: full page reload
+const HARD_RELOAD_MS = 4 * 60 * 60_000;
+const STUCK_MS = 6_000;
 
 async function playSafe(video: HTMLVideoElement) {
   video.muted = true;
@@ -29,7 +28,6 @@ async function playSafe(video: HTMLVideoElement) {
   }
 }
 
-/** Reload only when the server answers, otherwise the TV would land on a browser error page. */
 async function hardReload() {
   try {
     const res = await fetch(`/api/kiosk?_p=${Date.now()}`, {
@@ -37,14 +35,17 @@ async function hardReload() {
     });
     if (!res.ok) return;
   } catch {
-    return; // server down — keep the current frame, retry on next trigger
+    return;
   }
   const url = new URL(window.location.href);
   url.searchParams.set("_r", String(Date.now()));
   window.location.replace(url.toString());
 }
 
-/** Dead-simple kiosk player for Smart TVs + remote auto-reload. */
+/**
+ * Kiosk player: cycles playlist items; never calls video.load() on soft recovery
+ * (load() freezes many Smart TVs on the first static menu frame).
+ */
 export default function DisplayPlayer({
   screenId: forcedScreen,
 }: {
@@ -55,7 +56,8 @@ export default function DisplayPlayer({
   const boundRef = useRef("");
   const reloadTokenRef = useRef<string | null>(null);
   const lastTickRef = useRef({ time: -1, at: Date.now() });
-  const [url, setUrl] = useState("");
+  const [items, setItems] = useState<DisplayItem[]>([]);
+  const [index, setIndex] = useState(0);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -64,10 +66,19 @@ export default function DisplayPlayer({
       });
       if (!res.ok) return;
       const data = (await res.json()) as { items: DisplayItem[] };
-      const first = data.items?.[0];
-      if (first?.url) setUrl(first.url);
+      const next = data.items || [];
+      setItems((prev) => {
+        const same =
+          prev.length === next.length &&
+          prev.every(
+            (item, i) =>
+              item.id === next[i]?.id && item.url === next[i]?.url,
+          );
+        return same ? prev : next;
+      });
+      setIndex((i) => (next.length ? Math.min(i, next.length - 1) : 0));
     } catch {
-      // keep last url
+      // keep last
     }
   }, [screenId]);
 
@@ -87,7 +98,7 @@ export default function DisplayPlayer({
         void hardReload();
       }
     } catch {
-      // ignore transient errors
+      // ignore
     }
   }, [screenId]);
 
@@ -103,13 +114,11 @@ export default function DisplayPlayer({
     return () => window.clearInterval(id);
   }, [pollKiosk]);
 
-  // Periodic full page refresh — recovers frozen Smart TV tabs.
   useEffect(() => {
     const id = window.setInterval(() => void hardReload(), HARD_RELOAD_MS);
     return () => window.clearInterval(id);
   }, []);
 
-  // TV browsers often pause when the panel sleeps — resume on any wake signal.
   useEffect(() => {
     const kick = () => {
       void loadPlaylist();
@@ -127,100 +136,123 @@ export default function DisplayPlayer({
     };
   }, [loadPlaylist, pollKiosk]);
 
+  const current = items[index];
+  const multi = items.length > 1;
+
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !url) return;
-    if (boundRef.current === url) {
+    if (!video || !current) return;
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    // Multi-item: advance on ended. Single: native loop.
+    video.loop = !multi;
+
+    if (boundRef.current === current.url) {
       void playSafe(video);
       return;
     }
-    boundRef.current = url;
+
+    boundRef.current = current.url;
     lastTickRef.current = { time: -1, at: Date.now() };
-    video.muted = true;
-    video.loop = true;
-    video.playsInline = true;
-    video.preload = "auto";
-    video.src = url;
+    video.src = current.url;
+    // One load on src change only — never on soft recovery.
     video.load();
-    const kick = () => {
+
+    const onReady = () => {
       void playSafe(video);
       lastTickRef.current = { time: video.currentTime, at: Date.now() };
     };
-    video.addEventListener("loadeddata", kick, { once: true });
-    video.addEventListener("canplay", kick, { once: true });
+    video.addEventListener("loadeddata", onReady, { once: true });
+    video.addEventListener("canplay", onReady, { once: true });
     void playSafe(video);
+
     return () => {
-      video.removeEventListener("loadeddata", kick);
-      video.removeEventListener("canplay", kick);
+      video.removeEventListener("loadeddata", onReady);
+      video.removeEventListener("canplay", onReady);
     };
-  }, [url]);
+  }, [current, multi]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+
+    let advancing = false;
     const resume = () => void playSafe(video);
-    const onEnded = () => {
-      try {
-        video.currentTime = 0;
-      } catch {
-        // ignore
+
+    const nextItem = () => {
+      if (advancing) return;
+      advancing = true;
+      if (multi) {
+        setIndex((i) => (i + 1) % items.length);
+      } else {
+        try {
+          video.currentTime = 0.05;
+        } catch {
+          // ignore
+        }
+        resume();
       }
-      resume();
+      window.setTimeout(() => {
+        advancing = false;
+      }, 800);
     };
-    video.addEventListener("pause", resume);
+
+    const onEnded = () => nextItem();
+
+    // Some TVs never fire ended — advance once near the end.
+    const onTimeUpdate = () => {
+      const d = video.duration;
+      if (!Number.isFinite(d) || d < 1) return;
+      if (d - video.currentTime <= 0.35) nextItem();
+    };
+
+    const onPause = () => {
+      if (advancing) return;
+      window.setTimeout(resume, 80);
+    };
+
     video.addEventListener("ended", onEnded);
+    video.addEventListener("timeupdate", onTimeUpdate);
+    video.addEventListener("pause", onPause);
     video.addEventListener("stalled", resume);
     video.addEventListener("waiting", resume);
 
-    let softRetried = false;
     const tick = window.setInterval(() => {
+      if (advancing) return;
       if (video.paused) resume();
 
       const now = Date.now();
       const ct = video.currentTime;
       const last = lastTickRef.current;
-      if (last.time < 0 || Math.abs(ct - last.time) > 0.1) {
-        lastTickRef.current = { time: ct, at: now };
-        softRetried = false;
-        return;
-      }
-      // No source yet (empty playlist / still fetching) — nothing to recover.
-      if (!video.currentSrc && !video.getAttribute("src")) {
+
+      if (last.time < 0 || Math.abs(ct - last.time) > 0.12) {
         lastTickRef.current = { time: ct, at: now };
         return;
       }
-      const frozenFor = now - last.at;
-      if (frozenFor >= STUCK_RELOAD_MS) {
-        void hardReload();
-        lastTickRef.current = { time: ct, at: now }; // avoid reload spam while server is down
-      } else if (frozenFor >= STUCK_RETRY_MS && !softRetried) {
-        // Soft recovery first: re-attach the source without a page flash.
-        softRetried = true;
-        const t = ct;
-        video.load();
-        video.addEventListener(
-          "loadeddata",
-          () => {
-            try {
-              if (t > 0) video.currentTime = t;
-            } catch {
-              // ignore
-            }
-            void playSafe(video);
-          },
-          { once: true },
-        );
+
+      if (!video.currentSrc) {
+        lastTickRef.current = { time: ct, at: now };
+        return;
       }
-    }, 2000);
+
+      // Frozen playhead: advance slide or soft restart — never video.load().
+      if (now - last.at >= STUCK_MS) {
+        nextItem();
+        lastTickRef.current = { time: 0, at: now };
+      }
+    }, 1000);
 
     return () => {
-      video.removeEventListener("pause", resume);
       video.removeEventListener("ended", onEnded);
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      video.removeEventListener("pause", onPause);
       video.removeEventListener("stalled", resume);
       video.removeEventListener("waiting", resume);
       window.clearInterval(tick);
     };
-  }, [url]);
+  }, [current, items.length, multi]);
 
   return (
     <main
@@ -236,7 +268,6 @@ export default function DisplayPlayer({
         ref={videoRef}
         autoPlay
         muted
-        loop
         playsInline
         preload="auto"
         controls={false}
